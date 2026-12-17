@@ -1,42 +1,45 @@
 <template>
   <div v-if="showThreeNetDetails && hasThreeNetDetails" :class="['three-net-panel', { 'three-net-panel-ring': variant === 'ring' }]">
-    <div class="three-net-columns">
-      <div class="three-net-column" aria-label="Ping">
-        <div class="three-net-row" v-for="row in threeNetDetails" :key="'ping-' + row.key">
-          <div class="three-net-head">
-            <span class="three-net-name">{{ row.label }}</span>
-            <strong class="three-net-value" :style="{ color: getPingColor(row.latestPing) }">{{ formatPingValue(row.latestPing) }}</strong>
+    <template v-for="section in sections" :key="section.key">
+      <small v-if="sections.length > 1 || section.key === 'international'" class="three-net-name">{{ section.title }}</small>
+      <div class="three-net-columns">
+        <div class="three-net-column" aria-label="Ping">
+          <div class="three-net-row" v-for="row in section.rows" :key="'ping-' + row.key">
+            <div class="three-net-head">
+              <span class="three-net-name">{{ row.label }}</span>
+              <strong class="three-net-value" :style="{ color: getPingColor(row.latestPing) }">{{ row.missing ? '—' : formatPingValue(row.latestPing) }}</strong>
+            </div>
+            <div class="three-net-buckets">
+              <span
+                v-for="(point, index) in row.points"
+                :key="index"
+                class="three-net-bucket"
+                :data-tooltip="point.pingTooltip"
+              >
+                <span class="three-net-bucket-fill" :style="{ height: point.pingHeight + '%', background: point.pingColor, opacity: point.pingOpacity }"></span>
+              </span>
+            </div>
           </div>
-          <div class="three-net-buckets">
-            <span
-              v-for="(point, index) in row.points"
-              :key="index"
-              class="three-net-bucket"
-              :data-tooltip="point.pingTooltip"
-            >
-              <span class="three-net-bucket-fill" :style="{ height: point.pingHeight + '%', background: point.pingColor, opacity: point.pingOpacity }"></span>
-            </span>
+        </div>
+        <div class="three-net-column" aria-label="Loss">
+          <div class="three-net-row" v-for="row in section.rows" :key="'loss-' + row.key">
+            <div class="three-net-head three-net-head-loss">
+              <strong class="three-net-value" :style="{ color: getLossColor(row.averageLoss) }">{{ row.averageLoss == null ? '—' : formatLossValue(row.averageLoss) }}</strong>
+            </div>
+            <div class="three-net-buckets">
+              <span
+                v-for="(point, index) in row.points"
+                :key="index"
+                class="three-net-bucket"
+                :data-tooltip="point.lossTooltip"
+              >
+                <span class="three-net-bucket-fill" :style="{ height: point.lossHeight + '%', background: point.lossColor, opacity: point.lossOpacity }"></span>
+              </span>
+            </div>
           </div>
         </div>
       </div>
-      <div class="three-net-column" aria-label="Loss">
-        <div class="three-net-row" v-for="row in threeNetDetails" :key="'loss-' + row.key">
-          <div class="three-net-head three-net-head-loss">
-            <strong class="three-net-value" :style="{ color: getLossColor(row.averageLoss) }">{{ formatLossValue(row.averageLoss) }}</strong>
-          </div>
-          <div class="three-net-buckets">
-            <span
-              v-for="(point, index) in row.points"
-              :key="index"
-              class="three-net-bucket"
-              :data-tooltip="point.lossTooltip"
-            >
-              <span class="three-net-bucket-fill" :style="{ height: point.lossHeight + '%', background: point.lossColor, opacity: point.lossOpacity }"></span>
-            </span>
-          </div>
-        </div>
-      </div>
-    </div>
+    </template>
   </div>
   <div v-else-if="showPingFallback && hasPingData" :class="variant === 'ring' ? 'server-card-ping-row' : 'ping-panel'">
     <template v-if="variant === 'ring'">
@@ -55,7 +58,11 @@
 </template>
 
 <script setup>
-defineProps({
+import { computed } from 'vue'
+import { useTranslation } from '../utils/i18n'
+
+const trans = useTranslation()
+const props = defineProps({
   variant: {
     type: String,
     default: 'bar',
@@ -110,4 +117,9 @@ defineProps({
     required: true
   }
 })
+
+const sections = computed(() => [
+  { key: 'local', title: trans.value.localProbe, rows: props.threeNetDetails.filter(row => !row.international) },
+  { key: 'international', title: trans.value.internationalProbe, rows: props.threeNetDetails.filter(row => row.international) }
+].filter(group => group.rows.length))
 </script>

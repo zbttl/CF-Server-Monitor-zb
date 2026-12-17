@@ -817,6 +817,13 @@ CORS_ALLOWED_ORIGINS=https://status.example.com,https://admin.example.com
 
 ***
 
+### 每日流量 · `GET /api/traffic/daily`
+
+- 参数：`id` 必填；`month=YYYY-MM` 可选，默认为站点通知时区当月。一次限一个服务器、一个月。遵循现有只读身份、隐藏服务器和 Turnstile 规则；访客另需开启 `show_tf`。
+- 响应：`{today, zone, month, rows: [{day, rx, tx, total, partial}]}`，日期为 YYYY-MM-DD，数字为字节。行缺失或数值 null 均为无可用数据；0 是有观测的零差值。今日仍在采集，partial 表示覆盖不完整。格式非法 400，目标不可见 404，未授权 401。
+- 详情新增 `sysConfig.daily_traffic`；列表及详情增加每台服务器的 `international_since`（所选扩展槽名到全局分组起始 Unix 毫秒的映射）。仍使用原有 `ping_node_N`、`loss_node_N`，没有新增执行任意目标的接口。
+- 管理设置：`daily_report`（字符串 true/false）、`daily_report_time`（HH:mm）、`international_nodes`（node_1 到 node_4 的数组）。管理端 get_settings 的 `daily_report_status` 返回最近的报告日期、状态、尝试时间和分段计数，未启用时为 null。详见[启用说明](TRAFFIC-QUICKSTART.md)。
+
 ### 2.4 `GET /api/history/all` - 获取历史指标
 
 **Request**

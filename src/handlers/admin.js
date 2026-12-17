@@ -1,6 +1,8 @@
 import { buildAuthCookie, buildClearAuthCookie, buildUaCookie, buildClearUaCookie, checkAuth, simpleAuthResponse, validateCredentials, generateToken, hasAppPasswordAccess } from '../middleware/auth.js';
 import { getLatestMetricsForAllServers } from '../database/schema.js';
 import { getAllServers, clearServersListCache } from '../utils/cache.js';
+import { dailyStatus } from '../services/dailyTraffic.js';
+import { normalizeReportTime } from '../utils/monitorOptions.js';
 import { clearAppearanceSettingsCache, isValidThemeOptions, isWssReportConfigured, isWssReportEnabled, normalizeBooleanSetting, normalizeDefaultLanguage, normalizeDisplayMode, normalizeExpireNotificationTime, normalizeExpireReminder, normalizeFrontendWsTimeoutMinutes, normalizeLongHistoryPoints, normalizeNotificationLanguage, normalizeNotificationTemplate, normalizeNotificationTimezone, normalizeNotificationWebhookBody, normalizeNotificationWebhookFormat, normalizeNotificationWebhookHeaders, normalizeNotificationWebhookMethod, normalizePreferredTheme, normalizeResourceAlertRules, normalizeTgNotify, normalizeWssReportHours, saveSiteOptions, saveAppearanceOptions, saveThemeOptions, validateAppPassword, validateUserAgent, SITE_FIELDS, APPEARANCE_FIELDS, IMPORTABLE_SITE_FIELDS, IMPORTABLE_APPEARANCE_FIELDS, loadSiteSettings, loadAppearanceOptions } from '../utils/settings.js';
 import { mergeMetricsIntoServer } from '../utils/metrics.js';
 import { normalizePctOrNull } from '../utils/traffic.js';
@@ -577,6 +579,8 @@ async function handleGetSettingsAction({ env, sys, loadFullSettings }) {
   return createSuccessResponse({
     success: true,
     settings: sanitizeAdminSettings(fullSettings),
+    daily_report_status: fullSettings.daily_report === 'true'
+      ? await dailyStatus(env.DB).catch(() => null) : null,
     api_secret: env.API_SECRET
   });
 }
@@ -965,6 +969,10 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
         return createBadRequestResponse('invalidThemeOptionsFormat');
       }
 
+      if (settings.daily_report_time !== undefined &&
+          settings.daily_report_time !== normalizeReportTime(settings.daily_report_time)) {
+        return createBadRequestResponse('Invalid daily report time (HH:mm)');
+      }
       const shouldSaveAppearanceOptions = hasAppearanceInput(settings);
       const appearanceOptions = {};
 

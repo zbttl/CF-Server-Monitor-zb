@@ -1,4 +1,5 @@
-import { getAllServers, getLatestMetricsCache, setLatestMetricsCache, getMetricsHistoryCache, setMetricsHistoryCache, getCacheDuration, clearAllCaches } from '../utils/cache.js';
+import { counterBytes } from '../utils/monitorOptions.js';
+import { getAllServers, clearLatestMetricsCache, getLatestMetricsCache, setLatestMetricsCache, getMetricsHistoryCache, setMetricsHistoryCache, getCacheDuration, clearAllCaches } from '../utils/cache.js';
 import { saveSiteOptions, debug, normalizeLongHistoryPoints, DEFAULT_LONG_HISTORY_POINTS } from '../utils/settings.js';
 import { attachDiskMetricsObject, flattenDiskMetrics, isDisabledProbeMetric, normalizeProbeMetricRow } from '../utils/metrics.js';
 import { ensureServerOptimization, buildHistoryId, getServerHistoryInfo, getHistoryIdRange } from './indexOptimization.js';
@@ -136,6 +137,10 @@ export async function clearHistory(db) {
 
     await db.prepare(`DROP TABLE IF EXISTS metrics_history_old`).run();
     debug('✅ 已删除 metrics_history_old 表');
+    // Explicit history deletion includes daily counters, not the report lock.
+    await db.prepare(`DELETE FROM traffic_daily`).run().catch(error => {
+      if (!/no such table/i.test(error.message)) throw error;
+    });
     
     dbInitialized = false;
     
@@ -571,6 +576,7 @@ export async function weeklyCleanup(db) {
     dbInitialized = false;
     await initDatabase(db);
 
+    clearLatestMetricsCache();
     debug('[Cleanup] 已创建新的 metrics_history 表');
     
     return {
@@ -623,8 +629,8 @@ export async function saveMetricsHistory(db, serverId, historyPartitionId, metri
     metrics.load || metrics.load_avg || '0 0 0',
     parseFloat(metrics.net_in_speed) || 0,
     parseFloat(metrics.net_out_speed) || 0,
-    parseFloat(metrics.net_rx) || 0,
-    parseFloat(metrics.net_tx) || 0,
+    counterBytes(metrics.net_rx),
+    counterBytes(metrics.net_tx),
     parseInt(metrics.processes) || 0,
     parseInt(metrics.tcp_conn) || 0,
     parseInt(metrics.udp_conn) || 0,
@@ -666,8 +672,8 @@ export async function saveMetricsHistory(db, serverId, historyPartitionId, metri
     metrics.ip_v4 || '0',
     metrics.ip_v6 || '0',
     metrics.boot_time || '',
-    parseFloat(metrics.net_rx_monthly) || 0,
-    parseFloat(metrics.net_tx_monthly) || 0
+    counterBytes(metrics.net_rx_monthly),
+    counterBytes(metrics.net_tx_monthly)
     ).run();
   };
 

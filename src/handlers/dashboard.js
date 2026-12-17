@@ -1,3 +1,5 @@
+import { readMonth, validMonth } from '../database/dailyTraffic.js';
+import { internationalSlots } from '../utils/monitorOptions.js';
 import { checkAuth, hasAppPasswordAccess, simpleAuthResponse } from '../middleware/auth.js';
 import { getDashboardLatencyHistory, getLatestMetrics, getLatestMetricsForAllServers } from '../database/schema.js';
 import { getAllServers, getServerDetail } from '../utils/cache.js';
@@ -178,6 +180,30 @@ async function getRealtimeStateForServers(env, serverIds) {
   };
 }
 
+// Public grouping metadata only. Targets are still controlled by the existing
+// Agent config, including per-server opt-outs. Do not accept URLs from viewers.
+function internationalConfig(server, sys) {
+  return Object.fromEntries(internationalSlots(sys.international_nodes)
+    .filter(key => {
+      if (server[key] === '0' || server[key] === 0) return false;
+      return !!(server[key] || sys[key]);
+    })
+    .map(key => [key, Number(sys.international_since?.[key]) || 0]));
+}
+
+export async function handleDailyTrafficAPI(request, env, sys) {
+  const canViewPrivate = await checkAuth(request, env, sys) || hasAppPasswordAccess(request, sys);
+  if ((sys.is_public !== 'true' || sys.show_tf !== 'true') && !canViewPrivate) return simpleAuthResponse();
+  const query = new URL(request.url).searchParams;
+  const id = query.get('id');
+  const month = query.get('month');
+  if (!id || (month !== null && !validMonth(month))) return createBadRequestResponse('Expected id and optional YYYY-MM');
+  const server = await getServerDetail(env.DB, id, canViewPrivate);
+  if (!server) return createNotFoundResponse('Server not found');
+  return createSuccessResponse(await readMonth(env.DB, server, sys.notification_timezone, month),
+    { 'Cache-Control': 'private, no-store' });
+}
+
 export async function handleServerAPI(request, env, sys) {
   const isLoggedIn = await checkAuth(request, env, sys);
   // App 口令只放宽可见范围（私有站点、隐藏服务器），与登录态等价，不涉及管理操作。
@@ -202,7 +228,9 @@ export async function handleServerAPI(request, env, sys) {
   ]);
   mergeMetricsIntoServer(server, latestMetrics);
   server.latestReportUpdates = realtimeState.latestReportUpdates;
+  server.international_since = internationalConfig(server, sys);
   server.sysConfig = {
+    daily_traffic: sys.show_tf === 'true' || canViewPrivate,
     long_history_points: Number(normalizeLongHistoryPoints(sys.long_history_points))
   };
   
@@ -237,6 +265,7 @@ export async function handleServersAPI(request, env, sys) {
   const regionStats = {};
   
   for (const server of results) {
+    server.international_since = internationalConfig(server, sys);
     const latestMetrics = latestMetricsMap.get(server.id);
     
     let isOnline = false;

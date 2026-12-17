@@ -792,7 +792,7 @@ export function isSmtpNotificationTarget(token) {
   return String(token || '').trim().toLowerCase().indexOf('smtp:') === 0;
 }
 
-function hasNotificationTarget(settings) {
+export function hasNotificationTarget(settings) {
   if (normalizeBooleanSetting(settings?.notification_webhook_enabled) === 'true') {
     return String(settings?.notification_webhook_url || '').trim().length > 0;
   }

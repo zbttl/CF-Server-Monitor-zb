@@ -388,6 +388,14 @@ export const fetchServerDetail = async (id, apiIndex = 0) => {
   return result.data
 }
 
+export const fetchDailyTraffic = async (id, month, apiIndex = 0) => {
+  const query = new URLSearchParams({ id })
+  if (month) query.set('month', month)
+  const result = await http.getByIndex(`/api/traffic/daily?${query}`, apiIndex, { autoRedirect: false })
+  if (result.error || !Array.isArray(result.data?.rows)) throw new Error('Daily traffic unavailable')
+  return result.data
+}
+
 export const fetchAllHistory = async (id, hours, apiIndex = 0) => {
   const result = await http.getByIndex(`/api/history/all?id=${id}&hours=${hours}`, apiIndex, { autoRedirect: false })
   if (result.error) {

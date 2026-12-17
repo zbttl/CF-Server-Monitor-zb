@@ -1,4 +1,5 @@
 import { computed } from 'vue'
+import { splitProbeRows } from '../utils/monitorViews.js'
 import { formatBytes, getFlagRegionCode, isServerOnline } from '../utils/api'
 import { getPublicAssetUrl } from '../utils/config'
 import { currentLang, useTranslation } from '../utils/i18n'
@@ -338,7 +339,8 @@ export function useServerCardData(props) {
         if (!point || typeof point !== 'object') return null
         const ts = normalizeLatencyTimestamp(point.ts ?? point.timestamp, 0)
         if (!ts) return null
-        return { ts, value: normalizeProbeMetricValue(point[key]) }
+        const since = Number(props.server.international_since?.[key] || 0)
+        return { ts, value: ts < since ? null : normalizeProbeMetricValue(point[key]) }
       })
       // Keep failed probes as positional placeholders so later samples stay
       // aligned with their original time buckets in the latency chart.
@@ -425,11 +427,16 @@ export function useServerCardData(props) {
       (typeof point.loss === 'number' && Number.isFinite(point.loss))
     ))
 
+    const since = Number(props.server.international_since?.[def.key] || 0)
+    const fresh = !since || normalizeLatencyTimestamp(props.server.last_updated) >= since
+    const latestPing = getLatestSeriesValue(pingSeries, fresh ? props.server[def.pingField] : null)
+    const averageLoss = getAverageSeriesValue(lossSeries, fresh ? props.server[def.lossField] : null)
     return {
       ...def,
       label,
-      latestPing: getLatestSeriesValue(pingSeries, props.server[def.pingField]),
-      averageLoss: getAverageSeriesValue(lossSeries, props.server[def.lossField]),
+      latestPing,
+      averageLoss,
+      missing: latestPing === null && averageLoss === null,
       title: hasMeasuredPoint ? '' : `${label} ${trans.value.offline}`,
       points
     }
@@ -444,7 +451,12 @@ export function useServerCardData(props) {
       (isDisabledByLatestLoss(def.key) ? disabled : enabled).push(def)
     }
     // 启用的节点优先且保持原顺序；不足配置条数时用禁用节点按原顺序补位
-    return [...enabled, ...disabled].slice(0, threeNetPanelCount.value).map(buildThreeNetRow)
+    const groups = splitProbeRows([...enabled, ...disabled], props.server.international_since, threeNetPanelCount.value)
+    const rows = groups.local.map(buildThreeNetRow)
+    // An international group is additional, not a replacement for existing CT/CU/CM rows.
+    return rows.concat(groups.international.map(def => ({
+      ...buildThreeNetRow(def), international: true
+    })))
   })
 
   const hasThreeNetDetails = computed(() => threeNetDetails.value.length > 0)

@@ -111,6 +111,7 @@
       </div>
     </div>
 
+    <DailyTraffic v-if="config?.daily_traffic" :id="serverId" :api-index="apiIndex" />
     <div class="charts-container">
       <div class="chart-card" :class="{ 'full-width': isChartExpanded('cpu') }">
         <div class="chart-card-header">
@@ -326,6 +327,14 @@
         </div>
       </div>
 
+      <div v-if="hasInternational" style="grid-column:1/-1">
+        <div class="time-selector route-group">
+          <button class="time-btn" type="button" :class="{ active: !international }" @click="international = false">{{ trans.localProbe }}</button>
+          <button class="time-btn" type="button" :class="{ active: international }" @click="international = true">{{ trans.internationalProbe }}</button>
+        </div>
+        <p v-if="international && !hasPingData && !hasLossData" class="text-muted">{{ trans.noSamples }} · {{ trans.internationalTip }}</p>
+      </div>
+
       <div class="chart-card" :class="{ 'full-width': isChartExpanded('ping') }" v-show="hasPingData">
         <div class="chart-card-header">
           <span class="chart-title">
@@ -400,6 +409,8 @@ import { ref, computed, inject, onMounted, onUnmounted, watch, nextTick, h } fro
 import { useRoute, useRouter } from 'vue-router'
 import TerminalHeader from '../components/TerminalHeader.vue'
 import Footer from '../components/Footer.vue'
+import DailyTraffic from '../components/DailyTraffic.vue'
+import { filterOldSlots } from '../utils/monitorViews.js'
 import OsIcon from '../components/OsIcon.vue'
 import LiveConnectionTimeoutModal from '../components/LiveConnectionTimeoutModal.vue'
 import { fetchServerDetail, fetchAllHistory, fetchConfig, formatBytes, createLiveSocket, getFlagRegionCode, isServerOnline, normalizeLiveSocketTimeoutMinutes } from '../utils/api.js'
@@ -769,7 +780,16 @@ const avgLossRefs = {
   loss_node_4: avgLossNode4
 }
 
+const international = ref(false)
+const hasInternational = computed(() => Object.keys(server.value.international_since || {}).length > 0)
+const inGroup = item => {
+  const key = item.field.slice(5)
+  const since = server.value.international_since || {}
+  if (Object.hasOwn(since, key) !== international.value) return false
+  return !international.value || Number(server.value.last_updated) >= since[key]
+}
 const visiblePingFields = computed(() => PING_FIELD_DEFS.filter(item => {
+  if (!inGroup(item)) return false
   const value = server.value[item.field]
   return value !== undefined && !isDisabledProbeMetric(value)
 }))
@@ -780,7 +800,7 @@ const visiblePingStats = computed(() => visiblePingFields.value.map(item => ({
   value: avgPingRefs[item.field].value
 })))
 const visibleLossFields = computed(() => PING_FIELD_DEFS.filter(item => (
-  server.value[item.field] !== undefined &&
+  inGroup(item) && server.value[item.field] !== undefined &&
   !isDisabledProbeMetric(server.value[item.field]) &&
   (lossHistoryFields.value[item.lossField] || isLossValid(server.value[item.lossField]))
 )))
@@ -988,20 +1008,26 @@ const syncProbeChartVisibility = () => {
       const disabled = isDisabledProbeMetric(value)
       // 与 WSS 保持一致：字段不存在(undefined)或为 false 时不显示；
       // null 表示超时，仍需保留在图表中，不能当作“无数据”隐藏。
-      const noReport = value === undefined
+      const noReport = value === undefined || !inGroup(item)
+      const wasUnavailable = dataset.disabledProbe || dataset.noDataProbe
       dataset.disabledProbe = disabled
       dataset.noDataProbe = noReport
       // Only force hide if disabled by config; otherwise preserve user's legend toggle
-      if (disabled || noReport) {
-        dataset.hidden = true
-        if (typeof chart.setDatasetVisibility === 'function') {
-          chart.setDatasetVisibility(item.datasetIndex, false)
-        }
+      if (disabled || noReport || wasUnavailable) {
+        dataset.hidden = disabled || noReport
+        chart.setDatasetVisibility?.(item.datasetIndex, !dataset.hidden)
       }
     }
     chart.update('none')
   }
 }
+
+watch(international, async () => {
+  await nextTick()
+  syncProbeChartVisibility()
+  charts.ping?.resize()
+  charts.loss?.resize()
+})
 
 let lastGpuSignature = ''
 
@@ -1360,7 +1386,8 @@ const clearDiskIoChart = () => {
 
 const loadAllHistory = async (hours) => {
   try {
-    const allData = await fetchAllHistory(serverId, hours, apiIndex.value)
+    const history = await fetchAllHistory(serverId, hours, apiIndex.value)
+    const allData = filterOldSlots(history, server.value.international_since)
     lastReportChartUpdateTime = 0
     lossHistoryFields.value = Object.fromEntries(PING_FIELD_DEFS.map(item => [
       item.lossField,
@@ -1936,3 +1963,9 @@ onUnmounted(() => {
   safeDestroyCharts()
 })
 </script>
+
+<style scoped>
+.route-group { width: fit-content; }
+.route-group button { color: var(--text-primary); transition: none; }
+.route-group button.active { color: var(--bg-primary); background: var(--accent-green); }
+</style>

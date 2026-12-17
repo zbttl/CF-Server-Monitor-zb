@@ -3,6 +3,7 @@ import {
   JWT_SECRET_MIN_LENGTH,
   SITE_SETTINGS_CACHE_TTL_MS
 } from './config.js';
+import { internationalSlots, normalizeReportTime } from './monitorOptions.js';
 import { normalizePct } from './traffic.js';
 import {
   AUTO_LANGUAGE,
@@ -13,7 +14,7 @@ import {
 
 export const APPEARANCE_FIELDS = ['site_title', 'custom_bg', 'custom_bg_mobile', 'favicon', 'custom_head', 'custom_script', 'csp_static', 'csp_api', 'display_mode', 'preferred_theme', 'default_language', 'theme_options'];
 
-export const SITE_FIELDS = ['auto_discovery', 'is_public', 'show_price', 'show_expire', 'show_tf', 'show_three_net_details', 'wss_report_enabled', 'wss_report_hours', 'frontend_ws_timeout_minutes', 'long_history_points', 'tg_notify', 'tg_bot_token', 'tg_chat_id', 'notification_timezone', 'notification_language', 'expire_notification_time', 'notification_webhook_enabled', 'notification_webhook_url', 'notification_webhook_method', 'notification_webhook_format', 'notification_webhook_headers', 'notification_webhook_body', 'notification_template', 'turnstile_enabled', 'turnstile_login_enabled', 'turnstile_site_key', 'turnstile_secret_key', 'jwt_secret', 'username', 'password', 'cloudflare_account_id', 'cloudflare_token', 'custom_ct', 'custom_cu', 'custom_cm', 'custom_bd', 'node_1', 'node_2', 'node_3', 'node_4', 'custom_ct_name', 'custom_cu_name', 'custom_cm_name', 'custom_bd_name', 'node_1_name', 'node_2_name', 'node_3_name', 'node_4_name', 'expire_reminder', 'resource_alert_rules', 'traffic_alert_threshold', 'theme_url', 'servers_optimized', 'ua', 'app_password'];
+export const SITE_FIELDS = ['auto_discovery', 'is_public', 'show_price', 'show_expire', 'show_tf', 'show_three_net_details', 'wss_report_enabled', 'wss_report_hours', 'frontend_ws_timeout_minutes', 'long_history_points', 'tg_notify', 'tg_bot_token', 'tg_chat_id', 'notification_timezone', 'notification_language', 'expire_notification_time', 'daily_report', 'daily_report_time', 'international_nodes', 'international_since', 'notification_webhook_enabled', 'notification_webhook_url', 'notification_webhook_method', 'notification_webhook_format', 'notification_webhook_headers', 'notification_webhook_body', 'notification_template', 'turnstile_enabled', 'turnstile_login_enabled', 'turnstile_site_key', 'turnstile_secret_key', 'jwt_secret', 'username', 'password', 'cloudflare_account_id', 'cloudflare_token', 'custom_ct', 'custom_cu', 'custom_cm', 'custom_bd', 'node_1', 'node_2', 'node_3', 'node_4', 'custom_ct_name', 'custom_cu_name', 'custom_cm_name', 'custom_bd_name', 'node_1_name', 'node_2_name', 'node_3_name', 'node_4_name', 'expire_reminder', 'resource_alert_rules', 'traffic_alert_threshold', 'theme_url', 'servers_optimized', 'ua', 'app_password'];
 
 // 导出/导入服务器时一并迁移站点与外观设置。以下字段与当前部署的环境强绑定，
 // 直接覆盖会让目标站点无法登录、探针失联或告警错位，因此既不导出也不导入：
@@ -38,6 +39,8 @@ export const SETTINGS_EXCLUDED_FIELDS = [
   'resource_alert_rules',
   'csp_static',
   'csp_api',
+  'daily_report', // Importing another site's backup must not turn on outbound reports.
+  'international_since',
   'servers_optimized'
 ];
 
@@ -169,6 +172,10 @@ const defaults = {
   node_4_name: 'Node 4',
   expire_reminder: '0',
   resource_alert_rules: [],
+  daily_report: 'false',
+  daily_report_time: '09:00',
+  international_nodes: [],
+  international_since: {},
   traffic_alert_threshold: '0',
   theme_url: '',
   servers_optimized: 'false',
@@ -793,6 +800,9 @@ export async function loadSiteSettings(db, options = {}) {
     result.notification_timezone = normalizeNotificationTimezone(result.notification_timezone);
     result.notification_language = normalizeNotificationLanguage(result.notification_language);
     result.expire_notification_time = normalizeExpireNotificationTime(result.expire_notification_time);
+    result.daily_report = normalizeBooleanSetting(result.daily_report);
+    result.daily_report_time = normalizeReportTime(result.daily_report_time);
+    result.international_nodes = internationalSlots(result.international_nodes);
     result.traffic_alert_threshold = normalizeTrafficAlertThreshold(result.traffic_alert_threshold);
     result.ua = sanitizeUserAgent(result.ua);
     result.app_password = normalizeAppPassword(result.app_password);
@@ -969,6 +979,15 @@ export async function saveSiteOptions(db, updates) {
   siteOptions.notification_timezone = normalizeNotificationTimezone(siteOptions.notification_timezone);
   siteOptions.notification_language = normalizeNotificationLanguage(siteOptions.notification_language);
   siteOptions.expire_notification_time = normalizeExpireNotificationTime(siteOptions.expire_notification_time);
+  siteOptions.daily_report = normalizeBooleanSetting(siteOptions.daily_report);
+  siteOptions.daily_report_time = normalizeReportTime(siteOptions.daily_report_time);
+  siteOptions.international_nodes = internationalSlots(siteOptions.international_nodes);
+  // Never relabel pre-existing domestic history when a slot changes role or target.
+  const oldSlots = internationalSlots(existingSiteOptions.international_nodes);
+  siteOptions.international_since = Object.fromEntries(siteOptions.international_nodes.map(key => {
+    const sameTarget = oldSlots.includes(key) && existingSiteOptions[key] === siteOptions[key];
+    return [key, (sameTarget && Number(existingSiteOptions.international_since?.[key])) || Date.now()];
+  }));
   siteOptions.traffic_alert_threshold = normalizeTrafficAlertThreshold(siteOptions.traffic_alert_threshold);
   siteOptions.ua = sanitizeUserAgent(siteOptions.ua);
   siteOptions.app_password = normalizeAppPassword(siteOptions.app_password);

@@ -208,6 +208,7 @@
       <div class="form-row">
         <div v-for="(field, index) in ['node_1', 'node_2']" :key="field" class="form-group flex-1">
           <label class="form-label">
+            <span v-if="settings.international_nodes?.includes(field)">{{ trans.internationalProbe }} · </span>
             {{ settings[`${field}_name`] || `Node ${index + 1}` }}
             <HelpTooltip :text="trans.pingNodeTip" />
           </label>
@@ -218,6 +219,7 @@
       <div class="form-row">
         <div v-for="(field, index) in ['node_3', 'node_4']" :key="field" class="form-group flex-1">
           <label class="form-label">
+            <span v-if="settings.international_nodes?.includes(field)">{{ trans.internationalProbe }} · </span>
             {{ settings[`${field}_name`] || `Node ${index + 3}` }}
             <HelpTooltip :text="trans.pingNodeTip" />
           </label>

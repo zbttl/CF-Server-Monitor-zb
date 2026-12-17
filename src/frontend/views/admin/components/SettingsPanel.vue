@@ -529,6 +529,27 @@
           </div>
         </div>
 
+        <div class="form-row">
+          <div class="form-group flex-1">
+            <label class="form-label">
+              <input type="checkbox" v-model="settings.daily_report">
+              {{ trans.dailyReport }}
+            </label>
+            <p class="text-muted text-sm">{{ trans.dailyReportTip }}</p>
+            <p v-if="settings.daily_report_status" class="text-sm">
+              {{ settings.daily_report_status.day }} ·
+              {{ settings.daily_report_status.state === 'sent' ? trans.dailySent :
+                settings.daily_report_status.state === 'failed' ? trans.dailyFailed : trans.dailySending }}
+              ({{ settings.daily_report_status.delivered }}/{{ settings.daily_report_status.chunks }})
+            </p>
+          </div>
+          <div class="form-group flex-1">
+            <label class="form-label" for="daily-report-time">{{ trans.dailyTime }} · {{ settings.notification_timezone }}</label>
+            <input id="daily-report-time" type="time" class="form-input" v-model="settings.daily_report_time"
+              :disabled="!settings.daily_report" required>
+          </div>
+        </div>
+
         <div class="resource-alert-header">
           <button
             type="button"
@@ -867,15 +888,24 @@
             </div><p v-if="pingNodeErrors.custom_bd" class="text-red text-sm mt-1">{{ pingNodeErrors.custom_bd }}</p>
           </div>
         </div>
+        <p class="text-muted text-sm">{{ trans.internationalTip }}</p>
         <div class="ping-node-grid">
           <div v-for="field in ['node_1', 'node_2']" :key="field" class="ping-node-item">
             <div class="ping-node-fields"><input type="text" v-model.trim="settings[`${field}_name`]" class="form-input ping-node-name"><span class="ping-node-arrow">→</span><input type="text" v-model.trim="settings[field]" :class="['form-input', { 'input-invalid': pingNodeErrors[field] }]" placeholder="host[:port] / [IPv6]:port"></div>
+            <label class="text-sm">
+              <input type="checkbox" v-model="settings.international_nodes" :value="field">
+              {{ trans.internationalProbe }}
+            </label>
             <p v-if="pingNodeErrors[field]" class="text-red text-sm mt-1">{{ pingNodeErrors[field] }}</p>
           </div>
         </div>
         <div class="ping-node-grid">
           <div v-for="field in ['node_3', 'node_4']" :key="field" class="ping-node-item">
             <div class="ping-node-fields"><input type="text" v-model.trim="settings[`${field}_name`]" class="form-input ping-node-name"><span class="ping-node-arrow">→</span><input type="text" v-model.trim="settings[field]" :class="['form-input', { 'input-invalid': pingNodeErrors[field] }]" placeholder="host[:port] / [IPv6]:port"></div>
+            <label class="text-sm">
+              <input type="checkbox" v-model="settings.international_nodes" :value="field">
+              {{ trans.internationalProbe }}
+            </label>
             <p v-if="pingNodeErrors[field]" class="text-red text-sm mt-1">{{ pingNodeErrors[field] }}</p>
           </div>
         </div>

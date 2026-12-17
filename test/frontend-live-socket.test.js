@@ -35,6 +35,9 @@ class FakeWebSocket {
 
 test('frontend WebSocket closes at its lifetime limit without reconnecting', async () => {
   const vite = await createServer({
+    // No dev HTTPS server: this test only loads a module with FakeWebSocket.
+    // Do not download/install mkcert or read the developer's local .env in CI.
+    configFile: false,
     appType: 'custom',
     logLevel: 'silent',
     server: { middlewareMode: true }

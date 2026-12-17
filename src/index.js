@@ -4,7 +4,8 @@ import { updateDatabase } from './database/updateDatabase.js';
 import { handleAdminAPI } from './handlers/admin.js';
 import { serveFrontend } from './handlers/frontend.js';
 import { handleUpdate, handleWebSocketUpgrade, handleUpdateWebSocketUpgrade } from './handlers/update.js';
-import { handleServerAPI, handleServersAPI } from './handlers/dashboard.js';
+import { runDailyTraffic } from './services/dailyTraffic.js';
+import { handleDailyTrafficAPI, handleServerAPI, handleServersAPI } from './handlers/dashboard.js';
 import { handleTheme } from './handlers/theme.js';
 import { isValidThemeOptions, loadSettings, loadSiteSettings, loadAppearanceOptions, normalizeFrontendWsTimeoutMinutes, normalizeLongHistoryPoints, saveThemeOptions, setDebug, debug } from './utils/settings.js';
 import { omitNullLossProbeFields } from './handlers/dashboard.js';
@@ -403,6 +404,10 @@ export default {
       }},
       { method: 'GET', path: '/api/ws', handler: async () => handleWebSocketUpgrade(request, env) },
 
+      { method: 'GET', path: '/api/traffic/daily', handler: async () => {
+        await ensureSiteSettings();
+        return handleDailyTrafficAPI(request, env, sys);
+      }},
       { method: 'GET', path: '/api/history/all', handler: async () => {
         await ensureSiteSettings();
         const id = url.searchParams.get('id');
@@ -481,12 +486,17 @@ export default {
         const siteSettings = await loadSiteSettings(env.DB, {
           forceRefresh: !!env.METRICS_BROADCASTER && minute % 2 === 0
         });
+        // Independent of offline/resource alerts. Do not let a rollup or
+        // notification provider error interrupt the existing cron checks.
+        const traffic = runDailyTraffic(env.DB, siteSettings, now.getTime(), event.scheduledTime)
+          .catch(() => console.error('[Daily traffic] collection/report failed'));
         debug('[Cron] 开始执行离线节点检测');
         await checkOfflineNodes(env.DB, { siteSettings });
         debug('[Cron] 离线节点检测完成');
         debug('[Cron] 开始执行资源负载告警检测');
         await checkResourceAlerts(env, { siteSettings });
         debug('[Cron] 资源负载告警检测完成');
+        await traffic;
       }
     } else if (cron === '0 * * * *') {
       if (day === 0 && hour === 0) {
