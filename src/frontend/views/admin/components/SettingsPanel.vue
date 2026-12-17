@@ -1,6 +1,11 @@
 <template>
   <div id="tab-settings" class="tab-content" :class="{ active: activeTab === 'settings' }">
     <div class="settings-grid">
+      <OneDriveArchive
+        v-if="activeTab === 'settings' && currentOrigin === selectedApiBase"
+        :key="selectedApiIndex"
+        :api-index="selectedApiIndex"
+      />
       <div class="settings-section" v-if="canEditSiteSettings">
         <div class="section-title"><span>▸</span> {{ trans.appearance }} 1</div>
 
@@ -923,6 +928,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import HelpTooltip from '../../../components/HelpTooltip.vue'
 import PasskeyManager from './PasskeyManager.vue'
+import OneDriveArchive from './OneDriveArchive.vue'
 import { FRONTEND_WS_TIMEOUT_MINUTES_MAX, HISTORY } from '../../../utils/constants.js'
 import { PING_NODE_FIELDS, validatePingNode } from '../../../utils/pingNode.js'
 import { LANGUAGES, LANGUAGE_MAP } from '../../../locales'

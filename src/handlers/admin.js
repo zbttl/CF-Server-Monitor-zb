@@ -17,6 +17,7 @@ import { scheduleAgentConfigChanged, scheduleAgentReportModeChanged } from '../u
 import { detectBillingCycle, detectCurrencySymbol, normalizeBillingCycle, normalizeCurrency, normalizePrice, renewExpireDateIfNeeded } from '../utils/serverBilling.js';
 import { THEME_PREVIEW_AUTH_TTL_SECONDS } from '../utils/config.js';
 import { handlePasskeyAction } from './passkey.js';
+import { handleOneDriveAction } from './oneDriveArchive.js';
 
 const PING_NODE_FIELDS = ['custom_ct', 'custom_cu', 'custom_cm', 'custom_bd', 'node_1', 'node_2', 'node_3', 'node_4'];
 const THEME_PREVIEW_AUTH_COOKIE = 'cfsm_theme_preview_auth';
@@ -772,6 +773,14 @@ async function handleSendTestNotificationAction({ data }) {
 }
 
 const AUTHENTICATED_ADMIN_ACTION_HANDLERS = {
+  onedrive_status: handleOneDriveAction,
+  onedrive_connect: handleOneDriveAction,
+  onedrive_poll: handleOneDriveAction,
+  onedrive_cancel: handleOneDriveAction,
+  onedrive_enable: handleOneDriveAction,
+  onedrive_pause: handleOneDriveAction,
+  onedrive_disconnect: handleOneDriveAction,
+  onedrive_run: handleOneDriveAction,
   passkey_list: handlePasskeyAction,
   passkey_register_options: handlePasskeyAction,
   passkey_register_verify: handlePasskeyAction,
