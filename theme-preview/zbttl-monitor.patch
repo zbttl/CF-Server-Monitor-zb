@@ -1,0 +1,1057 @@
+diff --git a/README.md b/README.md
+index 524f815..b569e89 100644
+--- a/README.md
++++ b/README.md
+@@ -149,3 +149,5 @@ bun run validate:dist
+ 构建产物根目录只包含 `index.html` 与 `assets/`，符合 CFSM 对第三方主题的目录约定。CI 在推送 main、版本标签、Pull Request 时执行同一组质量门；推送 `v<版本>` 标签会发布 ZIP、更新 `theme-dist` 分支并创建不可变的 `theme-v<版本>` 标签。
+ 
+ main 的校验通过后以租约保护更新单提交的 `preview-main`；Pull Request 只校验、不发布预览。
++
++本分支可选接入 ZBTTL 探针扩展：[每日流量与国际互联](docs/zbttl-monitor.md)。旧 Worker 上忽略扩展字段，主题原功能不变。
+diff --git a/docs/api-mapping.md b/docs/api-mapping.md
+index 647441b..ec797ad 100644
+--- a/docs/api-mapping.md
++++ b/docs/api-mapping.md
+@@ -159,3 +159,8 @@ CFSM `main` 的 `theme-develop.md` 类型定义与末尾展示约定已公开 No
+ ## 数据真实性边界
+ 
+ 公开 API 不提供实际服务器 IP、ASN、城市、精确坐标或管理端 note。本主题不会从可达性标志推断地址，不会在生产代码中填假数据，也不会为填满组件而生成历史点、价格、厂商或地理位置。
++
++
++## ZBTTL 扩展接口
++
++`GET /api/traffic/daily?id=ID[&month=YYYY-MM]`；`GET /api/server` 的 `sysConfig.daily_traffic` 为明确入口；详情及列表 `international_since` 只接受扩展槽和 Unix 毫秒。旧端无入口；访问与目标均按 Worker 规则。详见[扩展说明](zbttl-monitor.md)。
+diff --git a/docs/architecture.md b/docs/architecture.md
+index cbc95bc..5419596 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -347,3 +347,8 @@ probe 三态、多 API Base、主题设置、Earth 三 renderer 与点击路径
+ - **发布护栏按真实构成重设**：`validate:dist` 体积预算改为 JS 2816 KiB / CSS 128 KiB / 总资源 6144 KiB；Komari RPC 残留扫描由裸 `common:` 收紧为字符串字面量正则，避免误判 three.js shader chunk 等第三方内部结构。
+ 
+ 本轮未完成的 P1/P2（总览卡片结构、NodeCard/NodeList 内部结构、echarts 图表族、详情页层级、图标与 UI 基元、间距校准、死 CSS 清理）在 `docs/fidelity-audit.md` 中逐条列出，不得视为已对齐。
++
++
++## ZBTTL 扩展边界
++
++时间窗口和分组派生由 `domain/zbttl-monitor.ts` 处理，读取复用 CFSM HTTP 适配层；独立 composable 在折叠区域打开时加载、换节点取消，不改变启动请求预算。
+diff --git a/docs/compatibility-matrix.md b/docs/compatibility-matrix.md
+index 3834253..62041f2 100644
+--- a/docs/compatibility-matrix.md
++++ b/docs/compatibility-matrix.md
+@@ -175,3 +175,8 @@ CFSM 仍只按可靠 `region` 做地球定位，后台仍外链 `/admin#admin`
+ - `/api/servers` 才包含 ping/loss 窗口；`/api/server` 不包含。窗口点稀疏且保留真实时间戳。
+ - Ping/Loss 的 `false`、`null`、`0` 不可互换：分别表示未配置/缺失、明确超时、有效零值。Node 1–4 的名称与 probe 字段已由公开 config、详情、历史及 WebSocket 契约提供；旧版本缺失时只回退名称和 `false` 状态。
+ - LuminaPlus 最新实现确实通过 `POST /api/theme_options` 保存完整配置。其仍存在“只读/本地保存”的旧注释和一个拒绝保存的兼容 stub；本项目以实际调用链与最新 CFSM 文档为准，不复制陈旧注释。
++
++
++## ZBTTL 扩展
++
++已适配 ZBTTL Worker `6b6636f` 的可选每日流量和国际互联。没有扩展字段的旧 Worker 行为不变，未接入新管理功能。详见[扩展说明](zbttl-monitor.md)。
+diff --git a/docs/fidelity-audit.md b/docs/fidelity-audit.md
+index 4eacac5..d22c7ab 100644
+--- a/docs/fidelity-audit.md
++++ b/docs/fidelity-audit.md
+@@ -281,3 +281,8 @@ P2-ACCEPTED 2、NECESSARY-CFSM-DIFFERENCE 6）。矩阵 16 的结论相应更新
+ ## 数据真实性边界（不因保真而放宽）
+ 
+ 无论视觉如何对齐，都不得伪造真实 IP、ASN、ISP、Provider、精确城市、精确经纬度、访客 IP 或 Audit Log。数据缺失时按"能隐藏则隐藏 → 能明确降级则降级 → 不能可靠实现则不显示"处理；但数据缺失只允许影响数据内容，不构成重新设计 UI 结构的理由。
++
++
++## P2 · ZBTTL 扩展专用区域
++
++Komari 无同名 CFSM 端点。插入可折叠的每月日用量、标签分组以及目的地摘要，沿用现有玻璃卡片表面、Tabs、ECharts 及色觉方案。旧端不显示新增区域，不更换布局或渲染器。
+diff --git a/docs/theme-settings.md b/docs/theme-settings.md
+index b7a4f9d..1b3359a 100644
+--- a/docs/theme-settings.md
++++ b/docs/theme-settings.md
+@@ -126,3 +126,8 @@
+ - `glassCustomColors` 和旧的 `chartDashboardTemplate` JSON 必须先安全解析，失败时显示错误，不执行字符串。
+ - 红色设置保留迁移说明，但不向用户展示一个看似可用、实际依赖 mock 的开关。
+ - 后端保存前会从当前有效草稿生成全部 48 个已知键；未知后端键原样往返，但鉴权凭证和本地专属键永不进入 payload。
++
++
++## ZBTTL 扩展与主题设置
++
++未新增主题设置字段。是否展示流量、探测目标及报告启停/时间一律来自 CFSM 运营设置；本主题不调用管理写接口。
+diff --git a/docs/zbttl-monitor.md b/docs/zbttl-monitor.md
+new file mode 100644
+index 0000000..5c30a14
+--- /dev/null
++++ b/docs/zbttl-monitor.md
+@@ -0,0 +1,13 @@
++# ZBTTL 探针 · Glassmorphism 主题扩展
++
++- 主题基于上游 Glassmorphism v1.2.0。公开站点取得的入口 JS 和 CSS 与 `theme-v1.2.0` 完全一致；当时的 `preview-main` 也使用同一份二进制资源。改动只在此主题分支，不改 Worker 或用户设置。
++- 依赖已支持扩展的 ZBTTL Worker（例如 `6b6636f`）。进入节点详情，展开「每日流量 · 月视图」，选择月份查看每天 RX / TX 累计字节柱状图与明细。以 Worker 返回的时区为准，今天尚未结束、不完整和无样本分开显示；不会渲染历史上没有采集过的数值。访问仍受现有站点权限、隐藏节点、显示流量设置和 Turnstile 约束。
++- 若管理员为节点配置了国际扩展槽，延迟历史区可在「常规线路」与「国际互联」之间切换。后者显示对应的延迟、丢包绝对值与丢包曲线，复用既有的历史请求，屏蔽重新分类前的历史。首页卡片额外显示国际目标最近上报的延迟和丢包，并保留现有国内线路。该方向是各 VPS 主动测向管理员设定目标；探测模式为 TCP 时丢包列应读作连接失败率。
++- 日报由 Worker 在后台配置与发送，主题不负责修改收件人、不触发发送，也不新增主题设置或探测目标。旧 Worker、未配置国际目标的节点或无权浏览流量的访客，不出现相应的新控件。404、401/403 或空数据不会拖累其他详情卡片。
++- 和原主题相比，唯一新增的应用级网络请求是打开面板、换月或刷新时向**节点所属且已配置的 API Base**发出的只读 `GET /api/traffic/daily`。原有 JWT、Turnstile、WebSocket、主题资源来源和按 API base 路由方式不变；没有增设 CDN、代理、遥测或任何管理写入。
++
++## 构建与试用
++
++严格使用上游固定的 Bun 1.3.14 和 `bun install --frozen-lockfile`。依次执行 `bun run lint`、`bun run typecheck`、`bun run test`、`bun run build`、`bun run validate:dist`。产物根只含 `index.html`、`assets/`，不要把源码树、外层文件夹、压缩包或日志当作主题地址。
++
++建议放在独立主题仓库的静态分支，沿用 GitHub 主题 URL 规则：`https://github.com/<owner>/<repo>/tree/<ref>`，发布后用**固定提交 SHA**做后台主题预览。先验证详情页的流量表及线路切换，再另行应用。预览或应用主题不需要重新部署 Worker。若需恢复原样，回到之前主题 URL，或重新选择上游 `theme-v1.2.0`。不要为预览而改变日报、国际探测配置或公开站点权限。
+diff --git a/src/components/dashboard/ServerCard.vue b/src/components/dashboard/ServerCard.vue
+index afc36e5..ff32b72 100644
+--- a/src/components/dashboard/ServerCard.vue
++++ b/src/components/dashboard/ServerCard.vue
+@@ -190,7 +190,8 @@ function emptyBars(metric: string): PingBar[] {
+   }))
+ }
+ 
+-const primaryProbe = computed(() => props.server.latency[0] ?? null)
++const primaryProbe = computed(() => props.server.latency.find(probe => !probe.international) ?? null)
++const internationalProbes = computed(() => props.server.latency.filter(probe => probe.international))
+ 
+ /*
+  * 延迟与丢包显示的是**窗口平均**，与上游一致：Komari `useNodePingDisplay` 的
+@@ -551,6 +552,16 @@ function hideMissingImage(event: Event): void {
+         </div>
+       </div>
+ 
++      <div v-if="internationalProbes.length" class="node-probes international-probes" aria-label="国际互联">
++        <div v-for="probe in internationalProbes" :key="probe.target" class="node-probe">
++          <div class="node-probe__head">
++            <span :title="probe.label">国际 · {{ probe.label }}</span>
++            <span class="node-probe__value" title="最近上报的延迟和丢包">
++              {{ formatLatency(probe.latency) }} / {{ formatProbePercent(probe.packetLoss) }}
++            </span>
++          </div>
++        </div>
++      </div>
+       <div v-if="server.tags.length > 0" class="node-tags" aria-label="节点标签">
+         <span v-for="tag in server.tags" :key="tag" class="node-tag">{{ tag }}</span>
+       </div>
+diff --git a/src/components/detail/DailyTraffic.vue b/src/components/detail/DailyTraffic.vue
+new file mode 100644
+index 0000000..7250720
+--- /dev/null
++++ b/src/components/detail/DailyTraffic.vue
+@@ -0,0 +1,184 @@
++<script setup lang="ts">
++import { computed, toRef } from 'vue'
++import VChart from 'vue-echarts'
++import AppEmpty from '@/components/ui/AppEmpty.vue'
++import { useDailyTraffic } from '@/composables/useDailyTraffic'
++import { issueCopy } from '@/domain/issue-copy'
++import { dailyRows } from '@/domain/zbttl-monitor'
++import { formatDisplayBytes } from '@/utils/format'
++import { getChartThemeColors, getChartSeriesPalette } from '@/utils/chart-palette'
++import { useThemeSettingsStore } from '@/stores/theme-settings'
++import type { DailyTrafficRow } from '@/types/cfsm'
++import '@/utils/echarts'
++
++const props = defineProps<{ id: string; base: string }>()
++const { expanded, result, issue, loading, load, reload } = useDailyTraffic(toRef(props, 'id'), toRef(props, 'base'))
++const theme = useThemeSettingsStore()
++const rows = computed(() => result.value ? dailyRows(result.value) : [])
++const latest = computed(() => rows.value.at(-1))
++const hasUsage = computed(() => rows.value.some(row => row.total !== null))
++const errorCopy = computed(() => issueCopy(issue.value, 'history'))
++
++function formatStatus(row: DailyTrafficRow): string {
++  if (row.total === null) return '无样本'
++  return [
++    row.day === result.value?.today ? '今日累计' : '',
++    row.partial ? '不完整' : '',
++  ].filter(Boolean).join(' · ') || '已采集'
++}
++
++const option = computed(() => {
++  const colors = getChartThemeColors(theme.resolvedTheme === 'dark')
++  const palette = getChartSeriesPalette(theme.runtime.colorVisionMode === '色觉友好')
++  const series = (['rx', 'tx'] as const).map((key, index) => ({
++    type: 'bar' as const,
++    name: key === 'rx' ? '接收 RX' : '发送 TX',
++    stack: 'traffic',
++    itemStyle: { color: palette[index] },
++    data: rows.value.map(row => ({
++      value: row[key],
++      itemStyle: { opacity: row.partial ? 0.45 : 1 },
++    })),
++  }))
++  return {
++    animation: false,
++    color: palette,
++    grid: { left: 12, top: 34, right: 12, bottom: 10, outerBoundsMode: 'same' as const },
++    legend: { top: 2, selectedMode: false, textStyle: { color: colors.textSecondary } },
++    tooltip: {
++      trigger: 'axis' as const,
++      confine: true,
++      renderMode: 'richText' as const,
++      backgroundColor: colors.tooltipBg,
++      textStyle: { color: colors.text },
++      valueFormatter: (value: unknown) => typeof value === 'number' ? formatDisplayBytes(value) : '无样本',
++    },
++    xAxis: {
++      type: 'category' as const,
++      data: rows.value.map(row => row.day.slice(8)),
++      axisLabel: { color: colors.textSecondary },
++      axisLine: { lineStyle: { color: colors.borderColor } },
++    },
++    yAxis: {
++      type: 'value' as const,
++      min: 0,
++      minInterval: 1,
++      splitNumber: 4,
++      axisLabel: {
++        color: colors.textSecondary,
++        formatter: (value: number) => formatDisplayBytes(value),
++      },
++      splitLine: { lineStyle: { color: colors.splitLineColor } },
++    },
++    series,
++  }
++})
++
++function changeMonth(event: Event) {
++  const value = event.target instanceof HTMLInputElement ? event.target.value : ''
++  if (value) void load(value)
++}
++
++function toggle(event: Event) {
++  expanded.value = event.target instanceof HTMLDetailsElement && event.target.open
++}
++</script>
++
++<template>
++  <details class="detail-info-card daily-traffic" @toggle="toggle">
++    <summary><strong>每日流量 · 月视图</strong><small v-if="result">{{ result.zone }}</small></summary>
++    <div v-if="expanded" class="daily-traffic__body">
++      <div class="daily-traffic__toolbar">
++        <label v-if="result" class="daily-traffic__month">
++          <span>月份</span>
++          <input
++            aria-label="流量月份" type="month" :value="result.month" :max="result.today.slice(0, 7)"
++            :disabled="loading" @change="changeMonth"
++          >
++        </label>
++        <button type="button" class="ping-chart__button" :disabled="loading" @click="reload">
++          刷新
++        </button>
++      </div>
++      <p v-if="loading" role="status">
++        正在读取每日流量…
++      </p>
++      <div v-else-if="issue" class="detail-chart-error" role="alert">
++        <strong>{{ errorCopy.title }}</strong>
++        <p>{{ errorCopy.body }}</p>
++        <small v-if="issue.status">HTTP {{ issue.status }}</small>
++        <button type="button" @click="reload">
++          重试
++        </button>
++      </div>
++      <template v-else-if="result">
++        <p v-if="latest" class="daily-traffic__totals">
++          <span>{{ latest.day }} · {{ formatStatus(latest) }}</span>
++          <span>↓ {{ formatDisplayBytes(latest.rx) }}</span>
++          <span>↑ {{ formatDisplayBytes(latest.tx) }}</span>
++          <strong>合计 {{ formatDisplayBytes(latest.total) }}</strong>
++        </p>
++        <div v-if="hasUsage" class="daily-traffic__plot" role="img" aria-label="每月每日接收和发送流量柱状图">
++          <VChart :option="option" autoresize />
++        </div>
++        <AppEmpty v-else description="这个月暂无已采集的流量数据" />
++        <small class="daily-traffic__note">按累计字节统计，不是网速。淡色为覆盖不完整；无样本不补零，日界附近可能有几分钟偏差。</small>
++        <details class="daily-traffic__table">
++          <summary>按日明细</summary>
++          <div class="daily-traffic__scroll">
++            <table aria-label="按日流量明细">
++              <thead>
++                <tr>
++                  <th scope="col">
++                    日期
++                  </th><th scope="col">
++                    ↓ RX
++                  </th><th scope="col">
++                    ↑ TX
++                  </th><th scope="col">
++                    合计
++                  </th><th scope="col">
++                    状态
++                  </th>
++                </tr>
++              </thead>
++              <tbody>
++                <tr v-for="row in rows.slice().reverse()" :key="row.day">
++                  <th scope="row" :title="row.day">
++                    {{ row.day.slice(5) }}
++                  </th>
++                  <td>{{ formatDisplayBytes(row.rx) }}</td><td>{{ formatDisplayBytes(row.tx) }}</td>
++                  <td>{{ formatDisplayBytes(row.total) }}</td><td>{{ formatStatus(row) }}</td>
++                </tr>
++              </tbody>
++            </table>
++          </div>
++        </details>
++      </template>
++    </div>
++  </details>
++</template>
++
++<style scoped>
++.detail-info-card.daily-traffic { min-width: 0; padding: 16px; }
++summary { padding: 3px 0; cursor: pointer; }
++summary small { margin-inline-start: .75em; opacity: .72; }
++.daily-traffic__body { display: grid; gap: 12px; min-width: 0; margin-block-start: 12px; }
++.daily-traffic__toolbar, .daily-traffic__month, .daily-traffic__totals { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
++.daily-traffic__toolbar { justify-content: flex-end; }
++input { max-width: 100%; color: inherit; font: inherit; border-radius: var(--radius); border: 1px solid currentColor; background: transparent; padding: 4px 6px; }
++.daily-traffic__totals, table { font-size: .82rem; font-variant-numeric: tabular-nums; margin: 0; }
++.daily-traffic__totals span:first-child, .daily-traffic__note { opacity: .75; }
++.daily-traffic__plot { min-width: 0; height: 230px; }
++.daily-traffic__scroll { max-height: 320px; overflow: auto; padding-block-start: .35rem; }
++table { border-collapse: collapse; width: 100%; white-space: nowrap; }
++th, td { padding: .4rem .35rem; border-bottom: 1px solid rgb(128 128 128 / .2); text-align: right; }
++th:first-child { text-align: left; }
++@media (max-width: 480px) {
++  .detail-info-card.daily-traffic { padding: 10px; }
++  .daily-traffic__plot { height: 205px; }
++  table { font-size: .74rem; }
++  th, td { padding-inline: .2rem; }
++  td:last-child { white-space: normal; }
++}
++</style>
+diff --git a/src/components/detail/LoadChart.vue b/src/components/detail/LoadChart.vue
+index 7d2cc44..eb833e8 100644
+--- a/src/components/detail/LoadChart.vue
++++ b/src/components/detail/LoadChart.vue
+@@ -29,6 +29,7 @@ import {
+ import { analyzeDiskPrediction, diskPredictionSummary } from '@/domain/disk-prediction'
+ import { issueCopy } from '@/domain/issue-copy'
+ import { activeProbeTargets, buildChartRows, labeledProbeTargets } from '@/domain/server-detail'
++import { groupTarget } from '@/domain/zbttl-monitor'
+ import { resolveChartFamilies, type ChartFamily } from '@/domain/theme-presentation'
+ import { HISTORY_HOURS } from '@/services/cfsm'
+ import { useServerDetailStore } from '@/stores/server-detail'
+@@ -99,7 +100,8 @@ const probeTargets = computed(() => {
+   const current = server.value
+   if (!current || sourceConfigState.value === 'idle' || sourceConfigState.value === 'loading') return []
+   return labeledProbeTargets(
+-    activeProbeTargets(current, historyPoints.value),
++    activeProbeTargets(current, historyPoints.value)
++      .filter(target => groupTarget(target, current.internationalSince) === 'local'),
+     sourceConfig.value?.probeLabels ?? DEFAULT_PROBE_LABELS,
+   )
+ })
+diff --git a/src/components/detail/PingChart.vue b/src/components/detail/PingChart.vue
+index ca31caa..d015409 100644
+--- a/src/components/detail/PingChart.vue
++++ b/src/components/detail/PingChart.vue
+@@ -10,6 +10,7 @@ import {
+   TooltipTrigger,
+ } from 'reka-ui'
+ import VChart from 'vue-echarts'
++import MetricSeriesChartCard from '@/components/detail/MetricSeriesChartCard.vue'
+ import AppEmpty from '@/components/ui/AppEmpty.vue'
+ import AppIcon from '@/components/ui/AppIcon.vue'
+ import AppTabs, { type AppTabItem } from '@/components/ui/AppTabs.vue'
+@@ -18,6 +19,7 @@ import {
+   HISTORY_RANGE_LABELS,
+   pingChartOption,
+   pingSpikeMasks,
++  probeSeries,
+   visibleSpikeCount,
+   type PingTaskLine,
+ } from '@/domain/detail-chart-options'
+@@ -30,11 +32,12 @@ import {
+   probeStats,
+   type ProbeStats,
+ } from '@/domain/server-detail'
++import { groupTarget, maskProbeHistory, maskProbeValues } from '@/domain/zbttl-monitor'
+ import type { HistoryHours } from '@/services/cfsm'
+ import { useServerDetailStore } from '@/stores/server-detail'
+ import { useThemeSettingsStore } from '@/stores/theme-settings'
+ import type { ProbeTarget } from '@/types/cfsm'
+-import { getChartSeriesPalette, getPingChartThemeColors } from '@/utils/chart-palette'
++import { getChartSeriesPalette, getChartThemeColors, getPingChartThemeColors } from '@/utils/chart-palette'
+ import '@/utils/echarts'
+ 
+ /*
+@@ -74,7 +77,15 @@ const {
+ 
+ const accessible = computed(() => theme.runtime.colorVisionMode === '色觉友好')
+ /* 延迟区只画取回的那份历史：负载图的「实时」档位不带它一起走。 */
+-const rows = computed(() => buildChartRows(pingHistoryPoints.value))
++const internationalSince = computed(() => server.value?.internationalSince)
++const hasInternational = computed(() => Object.keys(internationalSince.value ?? {}).length > 0)
++const probeGroup = ref('local')
++const groupItems: AppTabItem[] = [
++  { value: 'local', label: '常规线路' },
++  { value: 'international', label: '国际互联' },
++]
++const probePoints = computed(() => maskProbeHistory(pingHistoryPoints.value, internationalSince.value))
++const rows = computed(() => buildChartRows(probePoints.value))
+ const sourceConfigPending = computed(() => (
+   sourceConfigState.value === 'idle' || sourceConfigState.value === 'loading'
+ ))
+@@ -108,18 +119,41 @@ const tasks = computed<PingTask[]>(() => {
+   if (!current || sourceConfigPending.value) return []
+   const palette = getChartSeriesPalette(accessible.value)
+   const labels = sourceConfig.value?.probeLabels ?? DEFAULT_PROBE_LABELS
+-  return labeledProbeTargets(activeProbeTargets(current, pingHistoryPoints.value), labels)
++  const since = internationalSince.value
++  const pointTime = current.lastUpdated ?? current.timestamp
++  const snapshot = since ? {
++    ...current,
++    latency: maskProbeValues(current.latency, pointTime, since),
++    packetLoss: maskProbeValues(current.packetLoss, pointTime, since),
++  } : current
++  const targets = activeProbeTargets(snapshot, probePoints.value)
++  return labeledProbeTargets(targets, labels)
+     .map((entry, index) => ({
+       ...entry,
+       color: palette[index % palette.length] ?? '#FF6B6B',
+-      stats: probeStats(pingHistoryPoints.value, entry.target),
++      stats: probeStats(probePoints.value, entry.target),
+     }))
++    .filter(task => groupTarget(task.target, since) === probeGroup.value)
+ })
+ const selectedTasks = computed(() => tasks.value.filter((task) => selected.value.includes(task.target)))
+-const allSelected = computed(() => tasks.value.every((task) => selected.value.includes(task.target)))
++const allSelected = computed(() => tasks.value.length > 0 && tasks.value.every((task) => selected.value.includes(task.target)))
++const lossTrend = computed(() => probeGroup.value === 'international'
++  ? probeSeries(rows.value, selectedTasks.value, 'packetLoss', selectedTasks.value.map(task => task.color), accessible.value)
++  : [])
++const lossTheme = computed(() => getChartThemeColors(theme.resolvedTheme === 'dark'))
++
++watch(probeGroup, () => {
++  selected.value = tasks.value.map(task => task.target)
++  legendSelected.value = {}
++  openTip.value = null
++})
++watch(hasInternational, (enabled) => {
++  if (!enabled) probeGroup.value = 'local'
++})
+ 
+ watch(() => (server.value ? `${server.value.source.base}::${server.value.id}` : ''), () => {
+   selected.value = []
++  probeGroup.value = 'local'
+   openTip.value = null
+   helpOpen.value = false
+ })
+@@ -247,6 +281,10 @@ function retry(): void {
+ 
+ <template>
+   <section class="ping-chart" aria-label="延迟历史">
++    <AppTabs v-if="hasInternational" v-model="probeGroup" list-label="线路分组" :items="groupItems" />
++    <p v-if="probeGroup === 'international'" class="probe-direction">
++      VPS → 已配置的境外目标。丢包口径沿用 Agent 探测方式（TCP 模式为失败率）。
++    </p>
+     <div class="ping-chart__toolbar">
+       <div class="ping-chart__range">
+         <AppTabs v-model="rangeModel" class="detail-range-tabs" list-label="延迟图时间范围" :items="rangeItems" />
+@@ -270,7 +308,10 @@ function retry(): void {
+           重试
+         </button>
+       </div>
+-      <AppEmpty v-else-if="tasks.length === 0 && !loading" description="暂无延迟数据" />
++      <AppEmpty
++        v-else-if="tasks.length === 0 && !loading"
++        :description="probeGroup === 'international' ? '该时段暂无国际探测数据' : '暂无延迟数据'"
++      />
+ 
+       <div v-else class="ping-chart__content">
+         <div v-if="tasks.length > 0" class="ping-task-grid">
+@@ -398,6 +439,20 @@ function retry(): void {
+         <div class="ping-chart__canvas">
+           <VChart :option="option" autoresize @legendselectchanged="onLegendSelect" />
+         </div>
++
++        <MetricSeriesChartCard
++          v-if="lossTrend.length"
++          title="国际丢包率"
++          icon="tabler:cloud-exclamation"
++          tone="rose"
++          :series="lossTrend"
++          :theme="lossTheme"
++          subtitle="所选时间范围 (%)"
++          percent-scale
++        />
++        <p v-else-if="probeGroup === 'international' && selectedTasks.length" class="probe-direction">
++          所选目标暂无丢包样本
++        </p>
+       </div>
+ 
+       <div v-if="loading" class="chart-spinner__overlay" role="status" aria-label="正在加载延迟历史">
+@@ -406,3 +461,7 @@ function retry(): void {
+     </div>
+   </section>
+ </template>
++
++<style scoped>
++.probe-direction { font-size: .8rem; margin: 0; opacity: .74; }
++</style>
+diff --git a/src/composables/useDailyTraffic.ts b/src/composables/useDailyTraffic.ts
+new file mode 100644
+index 0000000..53502cb
+--- /dev/null
++++ b/src/composables/useDailyTraffic.ts
+@@ -0,0 +1,55 @@
++import { ref, shallowRef, watch, onScopeDispose, type Ref } from 'vue'
++import { classifyCfsmRequestError, fetchDailyTraffic } from '@/services/cfsm'
++import type { CfsmRequestIssue, DailyTrafficMonth } from '@/types/cfsm'
++
++export function useDailyTraffic(id: Readonly<Ref<string>>, base: Readonly<Ref<string>>) {
++  const expanded = ref(false)
++  const result = shallowRef<DailyTrafficMonth | null>(null)
++  const issue = shallowRef<CfsmRequestIssue | null>(null)
++  const loading = ref(false)
++  let controller: AbortController | undefined
++  let requested: string | undefined
++
++  async function load(month?: string) {
++    if (!expanded.value) return
++    controller?.abort()
++    const fresh = new AbortController()
++    controller = fresh
++    requested = month
++    loading.value = true
++    issue.value = null
++    if (month && result.value?.month !== month) result.value = null
++    try {
++      const data = await fetchDailyTraffic(id.value, base.value, month, { signal: fresh.signal })
++      if (!fresh.signal.aborted) result.value = data
++    } catch (error) {
++      if (!fresh.signal.aborted) {
++        result.value = null
++        issue.value = classifyCfsmRequestError(error)
++      }
++    } finally {
++      if (!fresh.signal.aborted) loading.value = false
++    }
++  }
++
++  function reload() {
++    return load(requested ?? result.value?.month)
++  }
++
++  watch([id, base, expanded], (next, previous) => {
++    const changed = next[0] !== previous[0] || next[1] !== previous[1]
++    if (!next[2] || changed) {
++      controller?.abort()
++      loading.value = false
++    }
++    if (changed) {
++      requested = undefined
++      result.value = null
++      issue.value = null
++    }
++    if (next[2] && (!result.value || changed)) void load(requested)
++  })
++  onScopeDispose(() => controller?.abort())
++
++  return { expanded, result, issue, loading, load, reload }
++}
+diff --git a/src/domain/zbttl-monitor.ts b/src/domain/zbttl-monitor.ts
+new file mode 100644
+index 0000000..8558414
+--- /dev/null
++++ b/src/domain/zbttl-monitor.ts
+@@ -0,0 +1,39 @@
++import { NODE_PROBE_TARGETS } from '@/constants/probes'
++import type { DailyTrafficMonth, DailyTrafficRow, HistoryPoint, InternationalSince, ProbeTarget, ProbeValues } from '@/types/cfsm'
++import { normalizeTimestampMilliseconds } from '@/utils/format'
++
++export function dailyRows(data: DailyTrafficMonth): DailyTrafficRow[] {
++  const [year = 0, month = 0] = data.month.split('-').map(Number)
++  const days = new Date(Date.UTC(year, month, 0)).getUTCDate()
++  const byDay = new Map(data.rows.map(row => [row.day, row]))
++  return Array.from({ length: days }, (_, index) => {
++    const day = data.month + '-' + String(index + 1).padStart(2, '0')
++    return byDay.get(day) ?? { day, rx: null, tx: null, total: null, partial: null }
++  }).filter(row => row.day <= data.today)
++}
++
++export function groupTarget(target: ProbeTarget, since: InternationalSince | undefined): 'local' | 'international' {
++  return NODE_PROBE_TARGETS.some(key => key === target && since?.[key] !== undefined)
++    ? 'international' : 'local'
++}
++
++export function maskProbeValues(values: ProbeValues, timestamp: number | null, since?: InternationalSince): ProbeValues {
++  if (!since) return values
++  let result = values
++  for (const key of NODE_PROBE_TARGETS) {
++    const cutoff = since[key]
++    if (cutoff === undefined || (normalizeTimestampMilliseconds(timestamp) ?? -1) >= cutoff) continue
++    if (result === values) result = { ...values }
++    result[key] = false
++  }
++  return result
++}
++
++export function maskProbeHistory(points: HistoryPoint[], since?: InternationalSince): HistoryPoint[] {
++  if (!since) return points
++  return points.map(point => {
++    const latency = maskProbeValues(point.latency, point.timestamp, since)
++    const packetLoss = maskProbeValues(point.packetLoss, point.timestamp, since)
++    return latency === point.latency && packetLoss === point.packetLoss ? point : { ...point, latency, packetLoss }
++  })
++}
+diff --git a/src/services/cfsm/adapters.ts b/src/services/cfsm/adapters.ts
+index b58d889..e2aeb3a 100644
+--- a/src/services/cfsm/adapters.ts
++++ b/src/services/cfsm/adapters.ts
+@@ -7,6 +7,7 @@ import type {
+   GpuMetrics,
+   HistoryPoint,
+   LatencyCarrier,
++  InternationalSince,
+   LatencyWindowSample,
+   LatestReportUpdate,
+   ProbeValue,
+@@ -19,6 +20,7 @@ import type {
+ import {
+   DEFAULT_PROBE_LABELS,
+   LEGACY_PROBE_TARGETS,
++  NODE_PROBE_TARGETS,
+   PROBE_TARGETS,
+ } from '@/constants/probes'
+ 
+@@ -204,11 +206,23 @@ function systemConfig(value: unknown): ServerSystemConfig | undefined {
+   if ('show_price' in value) result.showPrice = booleanValue(value.show_price)
+   if ('show_expire' in value) result.showExpire = booleanValue(value.show_expire)
+   if ('show_tf' in value) result.showTraffic = booleanValue(value.show_tf)
++  // This is an explicit capability and authorization signal, not a guessed default.
++  if (typeof value.daily_traffic === 'boolean') result.dailyTraffic = value.daily_traffic
+   const historyPoints = numberValue(value.long_history_points)
+   if (historyPoints !== null) result.longHistoryPoints = historyPoints
+   return Object.keys(result).length > 0 ? result : undefined
+ }
+ 
++function internationalSince(value: unknown): InternationalSince | undefined {
++  if (!isRecord(value)) return undefined
++  const result: InternationalSince = {}
++  for (const key of NODE_PROBE_TARGETS) {
++    const start = value[key]
++    if (typeof start === 'number' && Number.isSafeInteger(start) && start >= 0) result[key] = start
++  }
++  return Object.keys(result).length ? result : undefined
++}
++
+ function isOnline(value: Record<string, unknown>, now: number): boolean {
+   if (value.is_online === true || value.is_online === false
+     || value.is_online === 1 || value.is_online === 0
+@@ -275,6 +289,7 @@ export function normalizeServer(
+   const [load1, load5, load15] = loadValues(input.load_avg)
+   const { tags, providerTags } = splitProviderTags(splitTags(input.tags))
+ 
++  const overseas = internationalSince(input.international_since)
+   return {
+     id,
+     source,
+@@ -310,6 +325,7 @@ export function normalizeServer(
+     udpConnections: numberValue(input.udp_conn),
+     latency: probeValues(input, 'ping'),
+     packetLoss: probeValues(input, 'loss'),
++    ...(overseas ? { internationalSince: overseas } : {}),
+     latencyWindow: latencyWindow(input.ping),
+     packetLossWindow: latencyWindow(input.loss),
+     memoryTotal: numberValue(input.ram_total),
+diff --git a/src/services/cfsm/api.ts b/src/services/cfsm/api.ts
+index 5ecebc5..08d42fe 100644
+--- a/src/services/cfsm/api.ts
++++ b/src/services/cfsm/api.ts
+@@ -1,5 +1,6 @@
+ import type {
+   CfsmServer,
++  DailyTrafficMonth,
+   HistorySeries,
+   ServerCollection,
+   ServerSourcesResult,
+@@ -17,6 +18,7 @@ import {
+ import { apiSource, getApiBases, STORAGE_KEYS, writeStorage } from './config'
+ import { CfsmRequestError, cfsmGet, cfsmPost, type CfsmRequestOptions } from './http'
+ import { normalizeServerId } from './identifiers'
++import { isDailyMonth, normalizeDailyMonth } from './daily-traffic'
+ 
+ export const HISTORY_HOURS = [0.167, 0.5, 1, 6, 12, 24, 48, 96, 168] as const
+ export type HistoryHours = (typeof HISTORY_HOURS)[number]
+@@ -174,6 +176,22 @@ export async function fetchHistory(
+   return { serverId, source, points: normalizeHistory(payload) }
+ }
+ 
++export async function fetchDailyTraffic(
++  id: string,
++  base: string,
++  month?: string,
++  options: SharedRequestOptions = {},
++): Promise<DailyTrafficMonth> {
++  const path = '/api/traffic/daily'
++  const query = new URLSearchParams({ id: requiredServerId(id, path) })
++  if (month !== undefined) {
++    if (!isDailyMonth(month)) throw new CfsmRequestError('Invalid traffic month', { status: 400, path })
++    query.set('month', month)
++  }
++  const payload = await cfsmGet(path + '?' + query, { ...options, base })
++  return normalizeDailyMonth(payload, month)
++}
++
+ export async function saveThemeOptions(
+   themeOptions: Record<string, unknown>,
+   base = getApiBases()[0],
+diff --git a/src/services/cfsm/daily-traffic.ts b/src/services/cfsm/daily-traffic.ts
+new file mode 100644
+index 0000000..03389d2
+--- /dev/null
++++ b/src/services/cfsm/daily-traffic.ts
+@@ -0,0 +1,43 @@
++import { isRecord } from './adapters'
++import type { DailyTrafficMonth, DailyTrafficRow } from '@/types/cfsm'
++
++export function isDailyMonth(value: string): boolean {
++  return /^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(value)
++}
++
++function isDay(value: unknown): value is string {
++  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
++  const date = new Date(value + 'T00:00:00.000Z')
++  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
++}
++
++function validZone(zone: unknown): zone is string {
++  if (typeof zone !== 'string' || zone.length === 0 || zone.length > 64) return false
++  try {
++    new Intl.DateTimeFormat('en', { timeZone: zone })
++    return true
++  } catch {
++    return false
++  }
++}
++
++function bytes(value: unknown): value is number {
++  return typeof value === 'number' && Number.isFinite(value) && value >= 0
++}
++
++export function normalizeDailyMonth(input: unknown, requested?: string): DailyTrafficMonth {
++  if (!isRecord(input) || typeof input.month !== 'string' || !isDailyMonth(input.month)
++    || (requested !== undefined && input.month !== requested)
++    || !isDay(input.today) || !validZone(input.zone) || !Array.isArray(input.rows)) {
++    throw new Error('Invalid CFSM daily traffic response')
++  }
++  const { month, today, zone } = input
++  const rows = new Map<string, DailyTrafficRow>()
++  for (const row of input.rows.slice(0, 31)) {
++    if (!isRecord(row) || !isDay(row.day) || row.day.slice(0, 7) !== month
++      || row.day > today || typeof row.partial !== 'boolean') continue
++    if (!bytes(row.rx) || !bytes(row.tx) || !bytes(row.total) || row.total !== row.rx + row.tx) continue
++    rows.set(row.day, { day: row.day, rx: row.rx, tx: row.tx, total: row.total, partial: row.partial })
++  }
++  return { month, today, zone, rows: [...rows.values()] }
++}
+diff --git a/src/services/cfsm/glassmorphism-adapter.ts b/src/services/cfsm/glassmorphism-adapter.ts
+index f7e18e6..027250e 100644
+--- a/src/services/cfsm/glassmorphism-adapter.ts
++++ b/src/services/cfsm/glassmorphism-adapter.ts
+@@ -1,6 +1,8 @@
++import { groupTarget, maskProbeValues } from '@/domain/zbttl-monitor'
+ import type {
+   CfsmServer,
+   LatencyWindowSample,
++  InternationalSince,
+   ProbeTarget,
+   ProbeValue,
+   SiteConfig,
+@@ -34,10 +36,15 @@ function probeTargetKeys(): readonly ProbeTarget[] {
+  */
+ function probeSeries(
+   window: readonly LatencyWindowSample[],
++  since?: InternationalSince,
+ ): Partial<Record<ProbeTarget, GlassLatencySample[]>> {
+   const series: Partial<Record<ProbeTarget, GlassLatencySample[]>> = {}
++  const samples = since ? window.map(sample => ({
++    ...sample,
++    ...maskProbeValues(sample, sample.timestamp, since),
++  })) : window
+   for (const target of PROBE_TARGETS) {
+-    const points = window.map((sample) => ({
++    const points = samples.map((sample) => ({
+       timestamp: sample.timestamp,
+       value: probeMetric(sample[target]),
+     }))
+@@ -66,6 +73,15 @@ function serverKey(server: CfsmServer): string {
+ 
+ export function toGlassServer(server: CfsmServer, config: SiteConfig | null): GlassServer {
+   const labels = config?.probeLabels ?? DEFAULT_PROBE_LABELS
++  const since = server.internationalSince
++  const sampleTime = server.lastUpdated ?? server.timestamp
++  const latestPing = maskProbeValues(server.latency, sampleTime, since)
++  const latestLoss = maskProbeValues(server.packetLoss, sampleTime, since)
++  const targets = probeTargetKeys()
++  const ranked = since ? [
++    ...targets.filter(target => groupTarget(target, since) === 'local'),
++    ...targets.filter(target => groupTarget(target, since) === 'international'),
++  ] : targets
+ 
+   return {
+     key: serverKey(server),
+@@ -113,9 +129,9 @@ export function toGlassServer(server: CfsmServer, config: SiteConfig | null): Gl
+      * 只有延迟与丢包都为 `false`（未配置）时才整条略过；`null`（超时）要保留，
+      * 否则会把「探测超时」误报成「没有这个探测点」。
+      */
+-    latency: probeTargetKeys().flatMap((target) => {
+-      const latency = probeMetric(server.latency[target])
+-      const packetLossValue = probeMetric(server.packetLoss[target])
++    latency: ranked.flatMap((target) => {
++      const latency = probeMetric(latestPing[target])
++      const packetLossValue = probeMetric(latestLoss[target])
+       const packetLoss = typeof packetLossValue === 'number'
+         ? Math.min(packetLossValue, 100)
+         : packetLossValue
+@@ -125,11 +141,12 @@ export function toGlassServer(server: CfsmServer, config: SiteConfig | null): Gl
+         label: labels[target],
+         latency,
+         packetLoss,
++        ...(groupTarget(target, since) === 'international' ? { international: true as const } : {}),
+       }]
+     }),
+     history: {
+-      latencySeries: probeSeries(server.latencyWindow),
+-      packetLossSeries: probeSeries(server.packetLossWindow),
++      latencySeries: probeSeries(server.latencyWindow, since),
++      packetLossSeries: probeSeries(server.packetLossWindow, since),
+     },
+     gpus: server.gpus.map((gpu) => ({
+       id: gpu.id,
+diff --git a/src/styles/main.css b/src/styles/main.css
+index 5bde1ee..2ac7c88 100644
+--- a/src/styles/main.css
++++ b/src/styles/main.css
+@@ -6121,3 +6121,8 @@ a {
+     grid-template-columns: repeat(4, minmax(0, 1fr));
+   }
+ }
++
++/* Optional international summary uses the existing node card layout. */
++.international-probes { row-gap: 4px; }
++.international-probes .node-probe__head span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.international-probes .node-probe__value { flex-shrink: 0; }
+diff --git a/src/types/cfsm.ts b/src/types/cfsm.ts
+index 301d61a..7aa89e6 100644
+--- a/src/types/cfsm.ts
++++ b/src/types/cfsm.ts
+@@ -2,6 +2,7 @@ export type NullableNumber = number | null
+ export type Reachability = '0' | '1' | null
+ export type LatencyCarrier = 'ct' | 'cu' | 'cm' | 'bd'
+ export type ProbeNode = 'node_1' | 'node_2' | 'node_3' | 'node_4'
++export type InternationalSince = Partial<Record<ProbeNode, number>>
+ export type ProbeTarget = LatencyCarrier | ProbeNode
+ export type ProbeValue = number | null | false
+ 
+@@ -47,6 +48,7 @@ export interface ServerSystemConfig {
+   showPrice?: boolean
+   showExpire?: boolean
+   showTraffic?: boolean
++  dailyTraffic?: boolean
+   longHistoryPoints?: number
+ }
+ 
+@@ -108,6 +110,7 @@ export interface CfsmServer {
+   udpConnections: NullableNumber
+   latency: ProbeValues
+   packetLoss: ProbeValues
++  internationalSince?: InternationalSince
+   latencyWindow: LatencyWindowSample[]
+   packetLossWindow: LatencyWindowSample[]
+   memoryTotal: NullableNumber
+@@ -208,6 +211,21 @@ export interface HistoryPoint {
+   diskIo?: DiskIoMetrics
+ }
+ 
++export interface DailyTrafficRow {
++  day: string
++  rx: number | null
++  tx: number | null
++  total: number | null
++  partial: boolean | null
++}
++
++export interface DailyTrafficMonth {
++  today: string
++  month: string
++  zone: string
++  rows: DailyTrafficRow[]
++}
++
+ export interface HistorySeries {
+   serverId: string
+   source: ApiSource
+diff --git a/src/types/glassmorphism.ts b/src/types/glassmorphism.ts
+index 9aecb53..ccc9b72 100644
+--- a/src/types/glassmorphism.ts
++++ b/src/types/glassmorphism.ts
+@@ -11,6 +11,7 @@ export interface GlassLatencyMetric {
+   label: string
+   latency: ProbeValue
+   packetLoss: ProbeValue
++  international?: true
+ }
+ 
+ export interface GlassGpuMetric {
+diff --git a/src/utils/echarts.ts b/src/utils/echarts.ts
+index 0aa7570..deb794d 100644
+--- a/src/utils/echarts.ts
++++ b/src/utils/echarts.ts
+@@ -4,7 +4,7 @@
+  * 与 Komari `utils/echarts.ts` 一致：只注册实际用到的图表与组件，
+  * 走 tree-shaking 入口而不是整包引入，注册一次供所有图表组件复用。
+  */
+-import { LineChart } from 'echarts/charts'
++import { BarChart, LineChart } from 'echarts/charts'
+ import {
+   DataZoomComponent,
+   GridComponent,
+@@ -17,6 +17,7 @@ import { CanvasRenderer } from 'echarts/renderers'
+ 
+ use([
+   LineChart,
++  BarChart,
+   GridComponent,
+   TooltipComponent,
+   LegendComponent,
+diff --git a/src/views/ServerDetailView.vue b/src/views/ServerDetailView.vue
+index 0952034..bd1a923 100644
+--- a/src/views/ServerDetailView.vue
++++ b/src/views/ServerDetailView.vue
+@@ -3,6 +3,7 @@ import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
+ import { storeToRefs } from 'pinia'
+ import { useRoute, useRouter } from 'vue-router'
+ import AppHeader from '@/components/dashboard/AppHeader.vue'
++import DailyTraffic from '@/components/detail/DailyTraffic.vue'
+ import LoadChart from '@/components/detail/LoadChart.vue'
+ import PingChart from '@/components/detail/PingChart.vue'
+ import AppBadge from '@/components/ui/AppBadge.vue'
+@@ -758,6 +759,12 @@ onUnmounted(() => detail.close())
+             </article>
+           </section>
+ 
++          <DailyTraffic
++            v-if="server.systemConfig?.dailyTraffic === true"
++            :id="server.id"
++            :key="server.source.base + '::' + server.id"
++            :base="server.source.base"
++          />
+           <LoadChart v-if="loadVisible" />
+           <PingChart v-if="pingVisible" />
+         </template>
+diff --git a/tests/detail-fidelity.test.ts b/tests/detail-fidelity.test.ts
+index 180a2ce..9c06b5b 100644
+--- a/tests/detail-fidelity.test.ts
++++ b/tests/detail-fidelity.test.ts
+@@ -317,7 +317,8 @@ describe('详情页 DOM 与分区结构', () => {
+     expect(loadChart).toContain('visibleLoadCards(')
+     expect(loadChart).toContain('theme.runtime.gpuChartEnabled')
+     // 延迟面板的任务只来自真实配置过的探测目标。
+-    expect(pingChart).toContain('activeProbeTargets(current, pingHistoryPoints.value)')
++    expect(pingChart).toContain('activeProbeTargets(snapshot, probePoints.value)')
++    expect(pingChart).toContain('maskProbeHistory(pingHistoryPoints.value, internationalSince.value)')
+   })
+ 
+   it('「实时」档位的时间格式不沿用上一次选中的历史窗口', () => {
+diff --git a/tests/ping-spike-chart.test.ts b/tests/ping-spike-chart.test.ts
+index 2487d71..1ef5761 100644
+--- a/tests/ping-spike-chart.test.ts
++++ b/tests/ping-spike-chart.test.ts
+@@ -327,7 +327,7 @@ describe('组件接线', () => {
+   })
+ 
+   it('统计仍从原始历史算，不经过遮蔽', () => {
+-    expect(source).toMatch(/stats: probeStats\(pingHistoryPoints\.value, entry\.target\)/)
++    expect(source).toMatch(/stats: probeStats\(probePoints\.value, entry\.target\)/)
+     // 延迟区不跟随负载图的「实时」档位，仍然画自己的历史窗口。
+     expect(source).not.toContain('liveRows')
+   })
+diff --git a/tests/zbttl-monitor.test.ts b/tests/zbttl-monitor.test.ts
+new file mode 100644
+index 0000000..aae4975
+--- /dev/null
++++ b/tests/zbttl-monitor.test.ts
+@@ -0,0 +1,87 @@
++import { describe, expect, it, vi } from 'vitest'
++import { normalizeServer } from '@/services/cfsm/adapters'
++import { fetchDailyTraffic } from '@/services/cfsm/api'
++import { apiSource } from '@/services/cfsm/config'
++import { normalizeDailyMonth } from '@/services/cfsm/daily-traffic'
++import { dailyRows, groupTarget, maskProbeHistory } from '@/domain/zbttl-monitor'
++import { normalizeHistory } from '@/services/cfsm/adapters'
++
++const start = Date.UTC(2026, 11, 1)
++const today = '2026-12-17'
++const month = '2026-12'
++const zone = 'Asia/Shanghai'
++const payload = { today, month, zone, rows: [
++  { day: '2026-12-15', rx: 0, tx: 0, total: 0, partial: false },
++  { day: '2026-12-17', rx: 100, tx: 20, total: 120, partial: true },
++  { day: '2026-12-00', rx: 4, tx: 0, total: 4, partial: false },
++  { day: '2026-12-18', rx: 9, tx: 0, total: 9, partial: false },
++] }
++
++describe('optional ZBTTL monitoring extension', () => {
++  it('does not advertise a feature to older hosts or accept arbitrary probe slots', () => {
++    const source = apiSource('https://owner.example')
++    const old = normalizeServer({ id: 'abc', sysConfig: { long_history_points: 120 } }, source)
++    expect(old.systemConfig?.dailyTraffic).toBeUndefined()
++    expect(old.internationalSince).toBeUndefined()
++    const fresh = normalizeServer({
++      id: 'abc',
++      international_since: { node_1: start, ct: start, node_3: 'invalid' },
++      sysConfig: { daily_traffic: true },
++    }, source)
++    expect(fresh.systemConfig?.dailyTraffic).toBe(true)
++    expect(fresh.internationalSince).toEqual({ node_1: start })
++    expect(groupTarget('ct', fresh.internationalSince)).toBe('local')
++    expect(groupTarget('node_1', fresh.internationalSince)).toBe('international')
++    expect(groupTarget('node_3', fresh.internationalSince)).toBe('local')
++  })
++
++  it('keeps zero measured, missing days unknown, and partial values exact', () => {
++    const parsed = normalizeDailyMonth(payload, month)
++    const rows = dailyRows(parsed)
++    expect(rows).toHaveLength(17)
++    expect(rows[14]).toMatchObject({ total: 0, partial: false })
++    expect(rows[15]).toEqual({ day: '2026-12-16', rx: null, tx: null, total: null, partial: null })
++    expect(rows[16]).toMatchObject({ rx: 100, tx: 20, total: 120, partial: true })
++    expect(() => normalizeDailyMonth({ ...payload, today: '2026-11-31' })).toThrow()
++    expect(() => normalizeDailyMonth({ ...payload, zone: 'invalid timezone' })).toThrow()
++    expect(() => normalizeDailyMonth(payload, '2026-10')).toThrow()
++    const empty = normalizeDailyMonth({ today: '2024-03-01', month: '2024-02', zone: 'UTC', rows: [] })
++    expect(dailyRows(empty)).toHaveLength(29)
++    expect(dailyRows(empty).every(row => row.total === null)).toBe(true)
++    const wrong = normalizeDailyMonth({ ...payload, rows: [
++      { day: today, rx: null, tx: 0, total: 0, partial: true },
++    ] })
++    expect(dailyRows(wrong).at(-1)?.total).toBeNull()
++  })
++
++  it('never reclassifies old points and does not equate missing loss with real zero', () => {
++    const points = normalizeHistory([
++      { timestamp: start - 10000, ping_ct: 6, ping_node_1: 4, loss_node_1: 0 },
++      { timestamp: start, ping_ct: 5, ping_node_1: null, loss_node_1: 0 },
++    ])
++    const history = maskProbeHistory(points, { node_1: start })
++    expect(history[0]?.latency).toMatchObject({ ct: 6, node_1: false })
++    expect(history[0]?.packetLoss.node_1).toBe(false)
++    expect(history[1]?.packetLoss.node_1).toBe(0)
++    expect(points[0]?.packetLoss.node_1).toBe(0)
++  })
++
++  it('uses only the owning API for each month and surfaces auth failures without alternate fetches', async () => {
++    const fetcher = vi.fn(async (url: string | URL | Request) => {
++      expect(String(url)).toContain('secondary.example')
++      return new Response(JSON.stringify(payload), { status: 200 })
++    })
++    const base = 'https://secondary.example'
++    await expect(fetchDailyTraffic('abc', base, month, { fetcher })).resolves.toMatchObject({ month })
++    expect(fetcher).toHaveBeenCalledTimes(1)
++    expect(fetcher.mock.calls[0]?.[0]).toBe('https://secondary.example/api/traffic/daily?id=abc&month=2026-12')
++    const denied = vi.fn(async (url: string | URL | Request) => {
++      expect(String(url)).toContain('secondary.example')
++      return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 })
++    })
++    await expect(fetchDailyTraffic('abc', base, month, { fetcher:denied })).rejects.toMatchObject({ status:401 })
++    expect(denied).toHaveBeenCalledTimes(1)
++    await expect(fetchDailyTraffic('abc', base, '2026-13', { fetcher })).rejects.toMatchObject({ status:400 })
++    expect(fetcher).toHaveBeenCalledTimes(1)
++  })
++})

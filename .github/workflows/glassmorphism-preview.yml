@@ -1,0 +1,63 @@
+name: Build Glassmorphism theme preview
+
+on:
+  push:
+    branches: [dot/glassmorphism-build-v1]
+    paths: [theme-preview/**, .github/workflows/glassmorphism-preview.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    if: github.repository == 'zbttl/CF-Server-Monitor-zb'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Build and test the pinned theme source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/theme"
+          git -C "$RUNNER_TEMP/theme" fetch --depth=1 https://github.com/allury/CFSM-Glassmorphism.git d593caffaa4d6ff32ec010f9f1bea6b5896f0a9a
+          git -C "$RUNNER_TEMP/theme" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/theme" rev-parse HEAD)" = "d593caffaa4d6ff32ec010f9f1bea6b5896f0a9a"
+          git -C "$RUNNER_TEMP/theme" apply --check "$GITHUB_WORKSPACE/theme-preview/zbttl-monitor.patch"
+          git -C "$RUNNER_TEMP/theme" apply "$GITHUB_WORKSPACE/theme-preview/zbttl-monitor.patch"
+          cd "$RUNNER_TEMP/theme"
+          export PATH="$RUNNER_TEMP/theme-tools/node_modules/.bin:$PATH"
+          npm install --prefix "$RUNNER_TEMP/theme-tools" --no-audit --no-fund bun@1.3.14
+          test "$(bun --version)" = "1.3.14"
+          bun install --frozen-lockfile
+          bun run lint
+          bun run test
+          bun run build
+          bun run validate:dist
+      - name: Publish immutable static theme, not Worker code
+        shell: bash
+        run: |
+          set -euo pipefail
+          target=refs/heads/theme-glassmorphism-v1.2.0-zb1
+          if git ls-remote --exit-code origin "$target"; then
+            echo "Target already exists; refusing to replace it."
+            exit 1
+          else
+            test "$?" -eq 2
+          fi
+          dist="$RUNNER_TEMP/theme/dist"
+          cp "$RUNNER_TEMP/theme/LICENSE" "$dist/LICENSE"
+          gitdir="$GITHUB_WORKSPACE/.git"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/theme-publish.index"
+          git -C "$dist" --git-dir="$gitdir" --work-tree="$dist" add -A -- .
+          tree=$(git write-tree)
+          unset GIT_INDEX_FILE
+          git ls-tree --name-only "$tree" | diff -u <(printf 'LICENSE\nassets\nindex.html\n') -
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          sha=$(printf '%s\n' 'Glassmorphism v1.2.0: static daily traffic and international network charts' | git commit-tree "$tree")
+          git push origin "$sha:$target"
+          echo "Theme URL: https://github.com/$GITHUB_REPOSITORY/tree/$sha" >> "$GITHUB_STEP_SUMMARY"
