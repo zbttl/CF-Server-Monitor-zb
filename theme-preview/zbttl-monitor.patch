@@ -815,19 +815,6 @@ index f7e18e6..027250e 100644
      gpus: server.gpus.map((gpu) => ({
        id: gpu.id,
 diff --git a/src/styles/main.css b/src/styles/main.css
-index 5bde1ee..2ac7c88 100644
---- a/src/styles/main.css
-+++ b/src/styles/main.css
-@@ -6121,3 +6121,8 @@ a {
-     grid-template-columns: repeat(4, minmax(0, 1fr));
-   }
- }
-+
-+/* Optional international summary uses the existing node card layout. */
-+.international-probes { row-gap: 4px; }
-+.international-probes .node-probe__head span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-+.international-probes .node-probe__value { flex-shrink: 0; }
-diff --git a/src/styles/main.css b/src/styles/main.css
 index 5bde1ee..1b91fe3 100644
 --- a/src/styles/main.css
 +++ b/src/styles/main.css
