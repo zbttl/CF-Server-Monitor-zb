@@ -827,6 +827,27 @@ index 5bde1ee..2ac7c88 100644
 +.international-probes { row-gap: 4px; }
 +.international-probes .node-probe__head span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 +.international-probes .node-probe__value { flex-shrink: 0; }
+diff --git a/src/styles/main.css b/src/styles/main.css
+index 5bde1ee..1b91fe3 100644
+--- a/src/styles/main.css
++++ b/src/styles/main.css
+@@ -3079,6 +3079,7 @@ a {
+ 
+ .detail-overview,
+ .detail-information-grid,
++.detail-information-grid + .daily-traffic,
+ .load-chart,
+ .ping-chart {
+   margin-top: 16px;
+@@ -6121,3 +6122,8 @@ a {
+     grid-template-columns: repeat(4, minmax(0, 1fr));
+   }
+ }
++
++/* Optional international summary uses the existing node card layout. */
++.international-probes { row-gap: 4px; }
++.international-probes .node-probe__head span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.international-probes .node-probe__value { flex-shrink: 0; }
 diff --git a/src/types/cfsm.ts b/src/types/cfsm.ts
 index 301d61a..7aa89e6 100644
 --- a/src/types/cfsm.ts
