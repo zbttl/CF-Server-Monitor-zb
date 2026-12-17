@@ -92,21 +92,157 @@ index 0000000..5c30a14
 +严格使用上游固定的 Bun 1.3.14 和 `bun install --frozen-lockfile`。依次执行 `bun run lint`、`bun run typecheck`、`bun run test`、`bun run build`、`bun run validate:dist`。产物根只含 `index.html`、`assets/`，不要把源码树、外层文件夹、压缩包或日志当作主题地址。
 +
 +建议放在独立主题仓库的静态分支，沿用 GitHub 主题 URL 规则：`https://github.com/<owner>/<repo>/tree/<ref>`，发布后用**固定提交 SHA**做后台主题预览。先验证详情页的流量表及线路切换，再另行应用。预览或应用主题不需要重新部署 Worker。若需恢复原样，回到之前主题 URL，或重新选择上游 `theme-v1.2.0`。不要为预览而改变日报、国际探测配置或公开站点权限。
+diff --git a/src/components/dashboard/DashboardControls.vue b/src/components/dashboard/DashboardControls.vue
+index 22543cb..c09ae3f 100644
+--- a/src/components/dashboard/DashboardControls.vue
++++ b/src/components/dashboard/DashboardControls.vue
+@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
+ import type { DashboardViewMode } from '@/types/glassmorphism'
+ import AppIcon from '@/components/ui/AppIcon.vue'
+ import AppTabs from '@/components/ui/AppTabs.vue'
++import { HOME_CARRIER_LABELS, type HomeCarrier } from '@/domain/home-carrier'
+ import { ALL_GROUPS } from '@/domain/dashboard'
+ import type { QuickControlKey } from '@/domain/theme-presentation'
+ import type { IconName } from '@/constants/icons'
+@@ -21,6 +22,7 @@ const props = defineProps<{
+   query: string
+   group: string
+   viewMode: DashboardViewMode
++  carrier: HomeCarrier
+   groups: string[]
+   quickControlsEnabled: boolean
+   quickControlKeys: QuickControlKey[]
+@@ -34,6 +36,7 @@ const emit = defineEmits<{
+   'update:query': [value: string]
+   'update:group': [value: string]
+   'update:viewMode': [value: DashboardViewMode]
++  'update:carrier': [value: HomeCarrier]
+   'quickAction': [value: QuickControlKey]
+   'toggleTools': []
+ }>()
+@@ -98,6 +101,18 @@ function clearSearch(): void {
+     </div>
+ 
+     <div class="dashboard-controls__actions">
++      <div class="view-switch carrier-switch" role="group" aria-label="国内探测线路">
++        <button
++          v-for="(label, key) in HOME_CARRIER_LABELS"
++          :key="key"
++          type="button"
++          :class="{ 'is-active': carrier === key }"
++          :aria-pressed="carrier === key"
++          @click="emit('update:carrier', key)"
++        >
++          {{ label }}
++        </button>
++      </div>
+       <div v-if="toolsAvailable" class="tool-switch">
+         <button
+           type="button"
 diff --git a/src/components/dashboard/ServerCard.vue b/src/components/dashboard/ServerCard.vue
-index afc36e5..ff32b72 100644
+index afc36e5..464e3cd 100644
 --- a/src/components/dashboard/ServerCard.vue
 +++ b/src/components/dashboard/ServerCard.vue
-@@ -190,7 +190,8 @@ function emptyBars(metric: string): PingBar[] {
+@@ -4,8 +4,9 @@ import type { GlassServer } from '@/types/glassmorphism'
+ import type { NodeCardSize } from '@/theme/settings'
+ import AppIcon from '@/components/ui/AppIcon.vue'
+ import AppProgressThin from '@/components/ui/AppProgressThin.vue'
++import { homeProbe, type HomeCarrier } from '@/domain/home-carrier'
+ import { resolveRegionCoordinates } from '@/domain/advanced-tools'
+-import { probeSeriesFor, windowAverage, type ProbeSeriesMap } from '@/domain/probe-window'
++import { probeSeriesFor, type ProbeSeriesMap } from '@/domain/probe-window'
+ import {
+   daysUntilExpiry,
+   remainingValue,
+@@ -43,6 +44,7 @@ import { trafficStatus, trafficTextTone, usageStatus } from '@/utils/progress-st
+  */
+ const props = defineProps<{
+   server: GlassServer
++  carrier: HomeCarrier
+   showSource: boolean
+   /** 卡片密度直接来自主题设置 `nodeCardSize`，与 Komari 的 NodeCard 一致。 */
+   density: NodeCardSize
+@@ -190,46 +192,18 @@ function emptyBars(metric: string): PingBar[] {
    }))
  }
  
 -const primaryProbe = computed(() => props.server.latency[0] ?? null)
-+const primaryProbe = computed(() => props.server.latency.find(probe => !probe.international) ?? null)
++const primaryProbe = computed(() => homeProbe(props.server.latency, props.server.history, props.carrier))
 +const internationalProbes = computed(() => props.server.latency.filter(probe => probe.international))
++const latencyText = computed(() => formatLatency(primaryProbe.value.latency))
++const lossText = computed(() => formatProbePercent(primaryProbe.value.loss))
+ 
+-/*
+- * 延迟与丢包显示的是**窗口平均**，与上游一致：Komari `useNodePingDisplay` 的
+- * `latencyDisplay` / `lossDisplay` 取的是 `pingStats.avgLatency` / `avgLoss`，
+- * 不是最近一次采样。窗口就是 `/api/servers` 已经返回的 `ping` / `loss`
+- * （最近 2 小时、最多 20 个真实采样），因此不需要任何额外请求。
+- *
+- * 站点关闭三网详情时后端返回空数组，此时回落到本次上报的最新值，并在标题里
+- * 说明口径，不把"没有窗口"伪装成平均值。
+- */
+-const latencyWindow = computed(() => {
+-  const target = primaryProbe.value?.target
+-  return target ? windowAverage(props.server.history.latencySeries, target) : { value: null, samples: 0 }
+-})
+-const lossWindow = computed(() => {
+-  const target = primaryProbe.value?.target
+-  return target ? windowAverage(props.server.history.packetLossSeries, target) : { value: null, samples: 0 }
+-})
+-const latencyText = computed(() => (
+-  latencyWindow.value.value === null
+-    ? formatLatency(primaryProbe.value?.latency ?? false)
+-    : formatLatency(latencyWindow.value.value)
+-))
+-const lossText = computed(() => (
+-  lossWindow.value.value === null
+-    ? formatProbePercent(primaryProbe.value?.packetLoss ?? false)
+-    : formatProbePercent(lossWindow.value.value)
+-))
+-
+-function probeTitle(label: string, samples: number): string | undefined {
+-  const probe = primaryProbe.value
+-  if (!probe) return undefined
+-  return samples === 0
+-    ? `${probe.label} 最近一次上报`
+-    : `${probe.label} ${label}：按窗口内 ${samples} 个真实采样计算`
++function probeTitle(label: string, samples: number): string {
++  const carrier = primaryProbe.value.label
++  return samples === 0 ? `${carrier} 最近一次上报` : `${carrier} ${label}：按窗口内 ${samples} 个真实采样计算`
+ }
+ 
+-const latencyTitle = computed(() => probeTitle('平均延迟', latencyWindow.value.samples))
+-const lossTitle = computed(() => probeTitle('平均丢包', lossWindow.value.samples))
++const latencyTitle = computed(() => probeTitle('平均延迟', primaryProbe.value.latencySamples))
++const lossTitle = computed(() => probeTitle('平均丢包', primaryProbe.value.lossSamples))
  
  /*
-  * 延迟与丢包显示的是**窗口平均**，与上游一致：Komari `useNodePingDisplay` 的
-@@ -551,6 +552,16 @@ function hideMissingImage(event: Event): void {
+  * 一根柱子 = 一个时间桶，与 Komari `useNodePingDisplay.buildPingBars` 一致
+@@ -248,8 +222,8 @@ function buildBars(
+   series: ProbeSeriesMap,
+   tone: (value: number) => string,
+ ): PingBar[] {
+-  const target = primaryProbe.value?.target
+-  const points = target ? probeSeriesFor(series, target) : []
++  const target = props.carrier
++  const points = probeSeriesFor(series, target)
+   if (points.length === 0) return emptyBars(metric)
+   return points.map((point, index) => ({
+     key: `${metric}-${point.timestamp}-${index}`,
+@@ -524,10 +498,10 @@ function hideMissingImage(event: Event): void {
+         </div>
+       </div>
+ 
+-      <div v-if="primaryProbe" class="node-probes">
++      <div class="node-probes domestic-probes" :aria-label="primaryProbe.label">
+         <div class="node-probe">
+           <div class="node-probe__head" :title="latencyTitle">
+-            <span>延迟</span>
++            <span>{{ primaryProbe.label }}延迟</span>
+             <span class="node-probe__value">{{ latencyText }}</span>
+           </div>
+           <div
+@@ -551,6 +525,16 @@ function hideMissingImage(event: Event): void {
          </div>
        </div>
  
@@ -123,6 +259,48 @@ index afc36e5..ff32b72 100644
        <div v-if="server.tags.length > 0" class="node-tags" aria-label="节点标签">
          <span v-for="tag in server.tags" :key="tag" class="node-tag">{{ tag }}</span>
        </div>
+diff --git a/src/components/dashboard/ServerList.vue b/src/components/dashboard/ServerList.vue
+index e3a9656..16d8bba 100644
+--- a/src/components/dashboard/ServerList.vue
++++ b/src/components/dashboard/ServerList.vue
+@@ -5,7 +5,7 @@ import AppIcon from '@/components/ui/AppIcon.vue'
+ import AppProgressThin from '@/components/ui/AppProgressThin.vue'
+ import type { IconName } from '@/constants/icons'
+ import { resolveRegionCoordinates } from '@/domain/advanced-tools'
+-import { windowAverage } from '@/domain/probe-window'
++import { homeProbe, type HomeCarrier } from '@/domain/home-carrier'
+ import { resolveNodeProvider } from '@/domain/provider'
+ import {
+   trafficDisplay,
+@@ -19,6 +19,7 @@ import {
+   formatDisplayPrice,
+   formatDisplaySpeed,
+   formatLatency,
++  formatProbePercent,
+   formatPercent,
+   formatUptime,
+   MISSING_TEXT,
+@@ -34,6 +35,7 @@ import {
+  */
+ const props = defineProps<{
+   servers: GlassServer[]
++  carrier: HomeCarrier
+   showSource: boolean
+   favoriteKeys: ReadonlySet<string>
+   metadataEnabled: boolean
+@@ -146,10 +148,8 @@ function metadataBadges(server: GlassServer): MetadataBadge[] {
+  * 站点关闭三网详情时窗口为空，回落到本次上报的最新值。
+  */
+ function probeText(server: GlassServer): string {
+-  const probe = server.latency[0]
+-  if (!probe) return MISSING_TEXT
+-  const average = windowAverage(server.history.latencySeries, probe.target)
+-  return `${probe.label} ${formatLatency(average.value ?? probe.latency)}`
++  const probe = homeProbe(server.latency, server.history, props.carrier)
++  return `${probe.label} ${formatLatency(probe.latency)} / ${formatProbePercent(probe.loss)}`
+ }
+ 
+ /** 与节点卡同一口径（`trafficDisplay`）：关闭流量展示或已用量缺失时不写成「∞」。 */
 diff --git a/src/components/detail/DailyTraffic.vue b/src/components/detail/DailyTraffic.vue
 new file mode 100644
 index 0000000..7250720
@@ -544,6 +722,38 @@ index 0000000..53502cb
 +
 +  return { expanded, result, issue, loading, load, reload }
 +}
+diff --git a/src/domain/home-carrier.ts b/src/domain/home-carrier.ts
+new file mode 100644
+index 0000000..1e2fed1
+--- /dev/null
++++ b/src/domain/home-carrier.ts
+@@ -0,0 +1,26 @@
++import { windowAverage } from '@/domain/probe-window'
++import type { GlassHistorySummary, GlassLatencyMetric } from '@/types/glassmorphism'
++
++export const HOME_CARRIER_LABELS = { ct: '电信', cu: '联通', cm: '移动' } as const
++export type HomeCarrier = keyof typeof HOME_CARRIER_LABELS
++export const HOME_CARRIER_STORAGE_KEY = 'cfsm-glassmorphism.home-carrier'
++
++export function homeCarrier(value: unknown): HomeCarrier {
++  return value === 'cu' || value === 'cm' ? value : 'ct'
++}
++
++export function homeProbe(probes: GlassLatencyMetric[], history: GlassHistorySummary, carrier: HomeCarrier) {
++  const probe = probes.find(entry => entry.target === carrier)
++  const label = probe?.label ?? HOME_CARRIER_LABELS[carrier]
++  const latency = probe?.latency
++  const loss = probe?.packetLoss
++  const latencyWindow = typeof latency === 'number' ? windowAverage(history.latencySeries, carrier) : null
++  const lossWindow = typeof loss === 'number' ? windowAverage(history.packetLossSeries, carrier) : null
++  return {
++    label,
++    latency: latencyWindow?.value ?? (latency === undefined ? false : latency),
++    loss: lossWindow?.value ?? (loss === undefined ? false : loss),
++    latencySamples: latencyWindow?.samples ?? 0,
++    lossSamples: lossWindow?.samples ?? 0,
++  }
++}
 diff --git a/src/domain/zbttl-monitor.ts b/src/domain/zbttl-monitor.ts
 new file mode 100644
 index 0000000..8558414
@@ -815,7 +1025,7 @@ index f7e18e6..027250e 100644
      gpus: server.gpus.map((gpu) => ({
        id: gpu.id,
 diff --git a/src/styles/main.css b/src/styles/main.css
-index 5bde1ee..1b91fe3 100644
+index 5bde1ee..e295ba6 100644
 --- a/src/styles/main.css
 +++ b/src/styles/main.css
 @@ -3079,6 +3079,7 @@ a {
@@ -826,7 +1036,7 @@ index 5bde1ee..1b91fe3 100644
  .load-chart,
  .ping-chart {
    margin-top: 16px;
-@@ -6121,3 +6122,8 @@ a {
+@@ -6121,3 +6122,32 @@ a {
      grid-template-columns: repeat(4, minmax(0, 1fr));
    }
  }
@@ -835,6 +1045,30 @@ index 5bde1ee..1b91fe3 100644
 +.international-probes { row-gap: 4px; }
 +.international-probes .node-probe__head span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 +.international-probes .node-probe__value { flex-shrink: 0; }
++
++.carrier-switch {
++  flex: none;
++}
++
++.carrier-switch button {
++  width: auto;
++  min-width: 39px;
++  padding-inline: 7px;
++  font-size: 12px;
++  font-weight: 650;
++}
++
++.domestic-probes .node-probe__head > span:first-child {
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++@media (max-width: 480px) {
++  .dashboard-controls__actions:has(.carrier-switch) {
++    flex-wrap: wrap;
++  }
++}
 diff --git a/src/types/cfsm.ts b/src/types/cfsm.ts
 index 301d61a..7aa89e6 100644
 --- a/src/types/cfsm.ts
@@ -918,6 +1152,62 @@ index 0aa7570..deb794d 100644
    GridComponent,
    TooltipComponent,
    LegendComponent,
+diff --git a/src/views/HomeView.vue b/src/views/HomeView.vue
+index 985b253..3772095 100644
+--- a/src/views/HomeView.vue
++++ b/src/views/HomeView.vue
+@@ -38,6 +38,7 @@ import { parseSettingKeys } from '@/theme/settings'
+ import { bootstrapKey } from '@/domain/bootstrap'
+ import { injectedSiteTitleKey, injectedTitleForPrimary, resolveSiteTitle } from '@/domain/site-title'
+ import { configReady } from '@/domain/config-readiness'
++import { HOME_CARRIER_STORAGE_KEY, homeCarrier, type HomeCarrier } from '@/domain/home-carrier'
+ import { issueReason } from '@/domain/issue-copy'
+ import type { ServerSourceFailure } from '@/types/cfsm'
+ import type { DashboardSort, DashboardViewMode, GlassServer } from '@/types/glassmorphism'
+@@ -79,6 +80,19 @@ const viewMode = computed({
+   get: () => theme.viewMode,
+   set: (value: DashboardViewMode) => theme.setDashboardViewMode(value),
+ })
++const selectedCarrier = ref<HomeCarrier>('ct')
++try {
++  selectedCarrier.value = homeCarrier(window.localStorage.getItem(HOME_CARRIER_STORAGE_KEY))
++} catch {
++  // Restricted storage does not prevent switching for this visit.
++}
++watch(selectedCarrier, (value) => {
++  try {
++    window.localStorage.setItem(HOME_CARRIER_STORAGE_KEY, value)
++  } catch {
++    // Keep the in-memory selection when storage is unavailable.
++  }
++})
+ const visibleAdminUrl = computed(() => (
+   !siteConfigReady.value || (theme.runtime.hideAdminEntryWhenLoggedOut && app.config?.authorization !== true)
+     ? null
+@@ -527,6 +541,7 @@ onUnmounted(() => realtime.stop())
+               v-model:query="query"
+               v-model:group="selectedGroup"
+               v-model:view-mode="viewMode"
++              v-model:carrier="selectedCarrier"
+               :groups="groups"
+               :quick-controls-enabled="theme.runtime.homeQuickControlsEnabled"
+               :quick-control-keys="quickControlKeys"
+@@ -576,6 +591,7 @@ onUnmounted(() => realtime.stop())
+                 v-for="(server, index) in visibleServers"
+                 :key="cardTransitionKey(server)"
+                 :server="server"
++                :carrier="selectedCarrier"
+                 :show-source="showSource"
+                 :density="theme.runtime.nodeCardSize"
+                 :favorite="preferences.isFavorite(server.key)"
+@@ -590,6 +606,7 @@ onUnmounted(() => realtime.stop())
+               v-else
+               :key="selectedGroup"
+               :servers="visibleServers"
++              :carrier="selectedCarrier"
+               :show-source="showSource"
+               :favorite-keys="preferences.favorites"
+               :metadata-enabled="theme.runtime.nodeListMetadataEnabled"
 diff --git a/src/views/ServerDetailView.vue b/src/views/ServerDetailView.vue
 index 0952034..bd1a923 100644
 --- a/src/views/ServerDetailView.vue
@@ -957,6 +1247,40 @@ index 180a2ce..9c06b5b 100644
    })
  
    it('「实时」档位的时间格式不沿用上一次选中的历史窗口', () => {
+diff --git a/tests/home-carrier.test.ts b/tests/home-carrier.test.ts
+new file mode 100644
+index 0000000..1dbf0e1
+--- /dev/null
++++ b/tests/home-carrier.test.ts
+@@ -0,0 +1,28 @@
++import { describe, expect, it } from 'vitest'
++import { homeCarrier, homeProbe } from '@/domain/home-carrier'
++import type { GlassHistorySummary, GlassLatencyMetric } from '@/types/glassmorphism'
++
++const probes: GlassLatencyMetric[] = [
++  { target: 'node_1', label: '东京', latency: 42, packetLoss: 1, international: true },
++  { target: 'ct', label: '电信（自定义）', latency: 25, packetLoss: 4 },
++  { target: 'cu', label: '联通', latency: null, packetLoss: 0 },
++]
++const history: GlassHistorySummary = {
++  latencySeries: { ct: [{ timestamp: 1, value: 13 }], cu: [{ timestamp: 1, value: 23 }] },
++  packetLossSeries: { ct: [{ timestamp: 1, value: 2 }] },
++}
++
++describe('homepage carrier', () => {
++  it('validates stored state and only offers the three domestic carriers', () => {
++    expect(['ct', 'cu', 'cm', 'bd', null, 'node_1'].map(homeCarrier)).toEqual(['ct', 'cu', 'cm', 'ct', 'ct', 'ct'])
++  })
++  it('selects the same carrier for labels, history, and visible values', () => {
++    expect(homeProbe(probes, history, 'ct')).toMatchObject({
++      label: '电信（自定义）', latency: 13, loss: 2, latencySamples: 1, lossSamples: 1,
++    })
++  })
++  it('distinguishes current timeout, zero loss and a missing carrier', () => {
++    expect(homeProbe(probes, history, 'cu')).toMatchObject({ label: '联通', latency: null, loss: 0, latencySamples: 0, lossSamples: 0 })
++    expect(homeProbe(probes, history, 'cm')).toMatchObject({ label: '移动', latency: false, loss: false })
++  })
++})
 diff --git a/tests/ping-spike-chart.test.ts b/tests/ping-spike-chart.test.ts
 index 2487d71..1ef5761 100644
 --- a/tests/ping-spike-chart.test.ts

@@ -1,8 +1,8 @@
-name: Build Glassmorphism theme preview
+name: Build Glassmorphism carrier selector
 
 on:
   push:
-    branches: [dot/glassmorphism-build-v1]
+    branches: [dot/glassmorphism-carrier-source]
     paths: [theme-preview/**, .github/workflows/glassmorphism-preview.yml]
 
 permissions:
@@ -41,7 +41,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          target=refs/heads/theme-glassmorphism-v1.2.0-zb2
+          target=refs/heads/theme-glassmorphism-v1.2.0-zb3
           if git ls-remote --exit-code origin "$target"; then
             echo "Target already exists; refusing to replace it."
             exit 1
@@ -58,6 +58,6 @@ jobs:
           git ls-tree --name-only "$tree" | diff -u <(printf 'LICENSE\nassets\nindex.html\n') -
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          sha=$(printf '%s\n' 'Glassmorphism v1.2.0-zb2: space daily traffic card from server information' | git commit-tree "$tree")
+          sha=$(printf '%s\n' 'Glassmorphism v1.2.0-zb3: add homepage domestic carrier selector' | git commit-tree "$tree")
           git push origin "$sha:$target"
           echo "Theme URL: https://github.com/$GITHUB_REPOSITORY/tree/$sha" >> "$GITHUB_STEP_SUMMARY"
