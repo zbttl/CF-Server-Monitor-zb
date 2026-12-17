@@ -93,38 +93,55 @@ index 0000000..5c30a14
 +
 +建议放在独立主题仓库的静态分支，沿用 GitHub 主题 URL 规则：`https://github.com/<owner>/<repo>/tree/<ref>`，发布后用**固定提交 SHA**做后台主题预览。先验证详情页的流量表及线路切换，再另行应用。预览或应用主题不需要重新部署 Worker。若需恢复原样，回到之前主题 URL，或重新选择上游 `theme-v1.2.0`。不要为预览而改变日报、国际探测配置或公开站点权限。
 diff --git a/src/components/dashboard/DashboardControls.vue b/src/components/dashboard/DashboardControls.vue
-index 22543cb..c09ae3f 100644
+index 22543cb..1365c4d 100644
 --- a/src/components/dashboard/DashboardControls.vue
 +++ b/src/components/dashboard/DashboardControls.vue
 @@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
  import type { DashboardViewMode } from '@/types/glassmorphism'
  import AppIcon from '@/components/ui/AppIcon.vue'
  import AppTabs from '@/components/ui/AppTabs.vue'
-+import { HOME_CARRIER_LABELS, type HomeCarrier } from '@/domain/home-carrier'
++import { HOME_CARRIER_LABELS, isHomeRegion, type HomeRegion, type HomeRoute } from '@/domain/home-carrier'
  import { ALL_GROUPS } from '@/domain/dashboard'
  import type { QuickControlKey } from '@/domain/theme-presentation'
  import type { IconName } from '@/constants/icons'
-@@ -21,6 +22,7 @@ const props = defineProps<{
+@@ -21,6 +22,9 @@ const props = defineProps<{
    query: string
    group: string
    viewMode: DashboardViewMode
-+  carrier: HomeCarrier
++  carrier: HomeRoute
++  internationalRegions: HomeRegion[]
++  defaultRegion?: HomeRegion['target']
    groups: string[]
    quickControlsEnabled: boolean
    quickControlKeys: QuickControlKey[]
-@@ -34,6 +36,7 @@ const emit = defineEmits<{
+@@ -34,6 +38,7 @@ const emit = defineEmits<{
    'update:query': [value: string]
    'update:group': [value: string]
    'update:viewMode': [value: DashboardViewMode]
-+  'update:carrier': [value: HomeCarrier]
++  'update:carrier': [value: HomeRoute]
    'quickAction': [value: QuickControlKey]
    'toggleTools': []
  }>()
-@@ -98,6 +101,18 @@ function clearSearch(): void {
+@@ -62,6 +67,14 @@ function inputValue(event: Event): string {
+   return event.target instanceof HTMLInputElement ? event.target.value : ''
+ }
+ 
++function selectInternational(event: Event): void {
++  if (!(event.target instanceof HTMLSelectElement)) return
++  const target = event.target.value
++  if (isHomeRegion(target) && props.internationalRegions.some(entry => entry.target === target)) {
++    emit('update:carrier', target)
++  }
++}
++
+ function clearSearch(): void {
+   emit('update:query', '')
+ }
+@@ -98,6 +111,38 @@ function clearSearch(): void {
      </div>
  
      <div class="dashboard-controls__actions">
-+      <div class="view-switch carrier-switch" role="group" aria-label="国内探测线路">
++      <div class="view-switch carrier-switch" role="group" aria-label="探测线路">
 +        <button
 +          v-for="(label, key) in HOME_CARRIER_LABELS"
 +          :key="key"
@@ -135,42 +152,62 @@ index 22543cb..c09ae3f 100644
 +        >
 +          {{ label }}
 +        </button>
++        <button
++          v-if="defaultRegion"
++          type="button"
++          :class="{ 'is-active': isHomeRegion(carrier) }"
++          :aria-pressed="isHomeRegion(carrier)"
++          @click="emit('update:carrier', defaultRegion)"
++        >
++          国际
++        </button>
 +      </div>
++      <select
++        v-if="isHomeRegion(carrier)"
++        class="carrier-region"
++        aria-label="国际探测地区"
++        :value="carrier"
++        @change="selectInternational"
++      >
++        <option v-for="entry in internationalRegions" :key="entry.target" :value="entry.target">
++          {{ entry.label }}
++        </option>
++      </select>
        <div v-if="toolsAvailable" class="tool-switch">
          <button
            type="button"
 diff --git a/src/components/dashboard/ServerCard.vue b/src/components/dashboard/ServerCard.vue
-index afc36e5..464e3cd 100644
+index afc36e5..ecf92d1 100644
 --- a/src/components/dashboard/ServerCard.vue
 +++ b/src/components/dashboard/ServerCard.vue
 @@ -4,8 +4,9 @@ import type { GlassServer } from '@/types/glassmorphism'
  import type { NodeCardSize } from '@/theme/settings'
  import AppIcon from '@/components/ui/AppIcon.vue'
  import AppProgressThin from '@/components/ui/AppProgressThin.vue'
-+import { homeProbe, type HomeCarrier } from '@/domain/home-carrier'
++import { homeProbe, isHomeRegion, type HomeRoute } from '@/domain/home-carrier'
  import { resolveRegionCoordinates } from '@/domain/advanced-tools'
 -import { probeSeriesFor, windowAverage, type ProbeSeriesMap } from '@/domain/probe-window'
 +import { probeSeriesFor, type ProbeSeriesMap } from '@/domain/probe-window'
  import {
    daysUntilExpiry,
    remainingValue,
-@@ -43,6 +44,7 @@ import { trafficStatus, trafficTextTone, usageStatus } from '@/utils/progress-st
+@@ -43,6 +44,8 @@ import { trafficStatus, trafficTextTone, usageStatus } from '@/utils/progress-st
   */
  const props = defineProps<{
    server: GlassServer
-+  carrier: HomeCarrier
++  carrier: HomeRoute
++  regionLabel?: string
    showSource: boolean
    /** 卡片密度直接来自主题设置 `nodeCardSize`，与 Komari 的 NodeCard 一致。 */
    density: NodeCardSize
-@@ -190,46 +192,18 @@ function emptyBars(metric: string): PingBar[] {
+@@ -190,46 +193,17 @@ function emptyBars(metric: string): PingBar[] {
    }))
  }
  
 -const primaryProbe = computed(() => props.server.latency[0] ?? null)
-+const primaryProbe = computed(() => homeProbe(props.server.latency, props.server.history, props.carrier))
-+const internationalProbes = computed(() => props.server.latency.filter(probe => probe.international))
-+const latencyText = computed(() => formatLatency(primaryProbe.value.latency))
-+const lossText = computed(() => formatProbePercent(primaryProbe.value.loss))
++const primaryProbe = computed(() => homeProbe(props.server.latency, props.server.history, props.carrier, props.regionLabel))
++const latencyText = computed(() => isHomeRegion(props.carrier) && primaryProbe.value.latency === false ? '暂无数据' : formatLatency(primaryProbe.value.latency))
++const lossText = computed(() => isHomeRegion(props.carrier) && primaryProbe.value.loss === false ? '暂无数据' : formatProbePercent(primaryProbe.value.loss))
  
 -/*
 - * 延迟与丢包显示的是**窗口平均**，与上游一致：Komari `useNodePingDisplay` 的
@@ -225,7 +262,7 @@ index afc36e5..464e3cd 100644
 -  const target = primaryProbe.value?.target
 -  const points = target ? probeSeriesFor(series, target) : []
 +  const target = props.carrier
-+  const points = probeSeriesFor(series, target)
++  const points = isHomeRegion(target) && !primaryProbe.value.hasProbe ? [] : probeSeriesFor(series, target)
    if (points.length === 0) return emptyBars(metric)
    return points.map((point, index) => ({
      key: `${metric}-${point.timestamp}-${index}`,
@@ -242,25 +279,8 @@ index afc36e5..464e3cd 100644
              <span class="node-probe__value">{{ latencyText }}</span>
            </div>
            <div
-@@ -551,6 +525,16 @@ function hideMissingImage(event: Event): void {
-         </div>
-       </div>
- 
-+      <div v-if="internationalProbes.length" class="node-probes international-probes" aria-label="国际互联">
-+        <div v-for="probe in internationalProbes" :key="probe.target" class="node-probe">
-+          <div class="node-probe__head">
-+            <span :title="probe.label">国际 · {{ probe.label }}</span>
-+            <span class="node-probe__value" title="最近上报的延迟和丢包">
-+              {{ formatLatency(probe.latency) }} / {{ formatProbePercent(probe.packetLoss) }}
-+            </span>
-+          </div>
-+        </div>
-+      </div>
-       <div v-if="server.tags.length > 0" class="node-tags" aria-label="节点标签">
-         <span v-for="tag in server.tags" :key="tag" class="node-tag">{{ tag }}</span>
-       </div>
 diff --git a/src/components/dashboard/ServerList.vue b/src/components/dashboard/ServerList.vue
-index e3a9656..16d8bba 100644
+index e3a9656..1cc1b64 100644
 --- a/src/components/dashboard/ServerList.vue
 +++ b/src/components/dashboard/ServerList.vue
 @@ -5,7 +5,7 @@ import AppIcon from '@/components/ui/AppIcon.vue'
@@ -268,7 +288,7 @@ index e3a9656..16d8bba 100644
  import type { IconName } from '@/constants/icons'
  import { resolveRegionCoordinates } from '@/domain/advanced-tools'
 -import { windowAverage } from '@/domain/probe-window'
-+import { homeProbe, type HomeCarrier } from '@/domain/home-carrier'
++import { homeProbe, isHomeRegion, type HomeRoute } from '@/domain/home-carrier'
  import { resolveNodeProvider } from '@/domain/provider'
  import {
    trafficDisplay,
@@ -280,15 +300,16 @@ index e3a9656..16d8bba 100644
    formatPercent,
    formatUptime,
    MISSING_TEXT,
-@@ -34,6 +35,7 @@ import {
+@@ -34,6 +35,8 @@ import {
   */
  const props = defineProps<{
    servers: GlassServer[]
-+  carrier: HomeCarrier
++  carrier: HomeRoute
++  regionLabel?: string
    showSource: boolean
    favoriteKeys: ReadonlySet<string>
    metadataEnabled: boolean
-@@ -146,10 +148,8 @@ function metadataBadges(server: GlassServer): MetadataBadge[] {
+@@ -146,10 +149,12 @@ function metadataBadges(server: GlassServer): MetadataBadge[] {
   * 站点关闭三网详情时窗口为空，回落到本次上报的最新值。
   */
  function probeText(server: GlassServer): string {
@@ -296,8 +317,12 @@ index e3a9656..16d8bba 100644
 -  if (!probe) return MISSING_TEXT
 -  const average = windowAverage(server.history.latencySeries, probe.target)
 -  return `${probe.label} ${formatLatency(average.value ?? probe.latency)}`
-+  const probe = homeProbe(server.latency, server.history, props.carrier)
-+  return `${probe.label} ${formatLatency(probe.latency)} / ${formatProbePercent(probe.loss)}`
++  const probe = homeProbe(server.latency, server.history, props.carrier, props.regionLabel)
++  const international = isHomeRegion(props.carrier)
++  if (international && probe.latency === false && probe.loss === false) return `${probe.label} 暂无数据`
++  const latency = international && probe.latency === false ? '暂无数据' : formatLatency(probe.latency)
++  const loss = international && probe.loss === false ? '暂无数据' : formatProbePercent(probe.loss)
++  return `${probe.label} ${latency} / ${loss}`
  }
  
  /** 与节点卡同一口径（`trafficDisplay`）：关闭流量展示或已用量缺失时不写成「∞」。 */
@@ -724,22 +749,43 @@ index 0000000..53502cb
 +}
 diff --git a/src/domain/home-carrier.ts b/src/domain/home-carrier.ts
 new file mode 100644
-index 0000000..1e2fed1
+index 0000000..2d2b677
 --- /dev/null
 +++ b/src/domain/home-carrier.ts
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,48 @@
 +import { windowAverage } from '@/domain/probe-window'
++import type { ProbeNode } from '@/types/cfsm'
 +import type { GlassHistorySummary, GlassLatencyMetric } from '@/types/glassmorphism'
 +
 +export const HOME_CARRIER_LABELS = { ct: '电信', cu: '联通', cm: '移动' } as const
 +export type HomeCarrier = keyof typeof HOME_CARRIER_LABELS
++export type HomeRoute = HomeCarrier | ProbeNode
++export interface HomeRegion { target: ProbeNode; label: string }
++export const HOME_REGIONS = ['node_1', 'node_2', 'node_3', 'node_4'] as const
++
++export function isHomeRegion(value: unknown): value is ProbeNode {
++  return HOME_REGIONS.some(target => target === value)
++}
++
 +export const HOME_CARRIER_STORAGE_KEY = 'cfsm-glassmorphism.home-carrier'
 +
 +export function homeCarrier(value: unknown): HomeCarrier {
 +  return value === 'cu' || value === 'cm' ? value : 'ct'
 +}
 +
-+export function homeProbe(probes: GlassLatencyMetric[], history: GlassHistorySummary, carrier: HomeCarrier) {
++export function homeProbe(probes: GlassLatencyMetric[], history: GlassHistorySummary, carrier: HomeRoute, regionLabel?: string) {
++  if (isHomeRegion(carrier)) {
++    const probe = probes.find(entry => entry.target === carrier && entry.international && (!regionLabel || entry.label === regionLabel))
++    const failed = probe?.packetLoss === 100 && typeof probe.latency !== 'number'
++    return {
++      label: regionLabel ?? probe?.label ?? '国际',
++      latency: typeof probe?.latency === 'number' ? probe.latency : failed ? null : false as const,
++      loss: typeof probe?.packetLoss === 'number' ? probe.packetLoss : false as const,
++      latencySamples: 0,
++      lossSamples: 0,
++      hasProbe: Boolean(probe),
++    }
++  }
 +  const probe = probes.find(entry => entry.target === carrier)
 +  const label = probe?.label ?? HOME_CARRIER_LABELS[carrier]
 +  const latency = probe?.latency
@@ -752,6 +798,7 @@ index 0000000..1e2fed1
 +    loss: lossWindow?.value ?? (loss === undefined ? false : loss),
 +    latencySamples: latencyWindow?.samples ?? 0,
 +    lossSamples: lossWindow?.samples ?? 0,
++    hasProbe: Boolean(probe),
 +  }
 +}
 diff --git a/src/domain/zbttl-monitor.ts b/src/domain/zbttl-monitor.ts
@@ -951,10 +998,11 @@ index 0000000..03389d2
 +  return { month, today, zone, rows: [...rows.values()] }
 +}
 diff --git a/src/services/cfsm/glassmorphism-adapter.ts b/src/services/cfsm/glassmorphism-adapter.ts
-index f7e18e6..027250e 100644
+index f7e18e6..1130305 100644
 --- a/src/services/cfsm/glassmorphism-adapter.ts
 +++ b/src/services/cfsm/glassmorphism-adapter.ts
-@@ -1,6 +1,8 @@
+@@ -1,6 +1,9 @@
++import { HOME_REGIONS } from '@/domain/home-carrier'
 +import { groupTarget, maskProbeValues } from '@/domain/zbttl-monitor'
  import type {
    CfsmServer,
@@ -963,7 +1011,7 @@ index f7e18e6..027250e 100644
    ProbeTarget,
    ProbeValue,
    SiteConfig,
-@@ -34,10 +36,15 @@ function probeTargetKeys(): readonly ProbeTarget[] {
+@@ -34,10 +37,15 @@ function probeTargetKeys(): readonly ProbeTarget[] {
   */
  function probeSeries(
    window: readonly LatencyWindowSample[],
@@ -980,7 +1028,7 @@ index f7e18e6..027250e 100644
        timestamp: sample.timestamp,
        value: probeMetric(sample[target]),
      }))
-@@ -66,6 +73,15 @@ function serverKey(server: CfsmServer): string {
+@@ -66,6 +74,15 @@ function serverKey(server: CfsmServer): string {
  
  export function toGlassServer(server: CfsmServer, config: SiteConfig | null): GlassServer {
    const labels = config?.probeLabels ?? DEFAULT_PROBE_LABELS
@@ -996,20 +1044,24 @@ index f7e18e6..027250e 100644
  
    return {
      key: serverKey(server),
-@@ -113,9 +129,9 @@ export function toGlassServer(server: CfsmServer, config: SiteConfig | null): Gl
+@@ -113,9 +130,13 @@ export function toGlassServer(server: CfsmServer, config: SiteConfig | null): Gl
       * 只有延迟与丢包都为 `false`（未配置）时才整条略过；`null`（超时）要保留，
       * 否则会把「探测超时」误报成「没有这个探测点」。
       */
 -    latency: probeTargetKeys().flatMap((target) => {
 -      const latency = probeMetric(server.latency[target])
 -      const packetLossValue = probeMetric(server.packetLoss[target])
++    ...(since ? {
++      internationalTargets: HOME_REGIONS.filter(target => groupTarget(target, since) === 'international')
++        .map(target => ({ target, label: labels[target] })),
++    } : {}),
 +    latency: ranked.flatMap((target) => {
 +      const latency = probeMetric(latestPing[target])
 +      const packetLossValue = probeMetric(latestLoss[target])
        const packetLoss = typeof packetLossValue === 'number'
          ? Math.min(packetLossValue, 100)
          : packetLossValue
-@@ -125,11 +141,12 @@ export function toGlassServer(server: CfsmServer, config: SiteConfig | null): Gl
+@@ -125,11 +146,12 @@ export function toGlassServer(server: CfsmServer, config: SiteConfig | null): Gl
          label: labels[target],
          latency,
          packetLoss,
@@ -1025,7 +1077,7 @@ index f7e18e6..027250e 100644
      gpus: server.gpus.map((gpu) => ({
        id: gpu.id,
 diff --git a/src/styles/main.css b/src/styles/main.css
-index 5bde1ee..e295ba6 100644
+index 5bde1ee..e35e2c5 100644
 --- a/src/styles/main.css
 +++ b/src/styles/main.css
 @@ -3079,6 +3079,7 @@ a {
@@ -1036,15 +1088,11 @@ index 5bde1ee..e295ba6 100644
  .load-chart,
  .ping-chart {
    margin-top: 16px;
-@@ -6121,3 +6122,32 @@ a {
+@@ -6121,3 +6122,46 @@ a {
      grid-template-columns: repeat(4, minmax(0, 1fr));
    }
  }
 +
-+/* Optional international summary uses the existing node card layout. */
-+.international-probes { row-gap: 4px; }
-+.international-probes .node-probe__head span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-+.international-probes .node-probe__value { flex-shrink: 0; }
 +
 +.carrier-switch {
 +  flex: none;
@@ -1068,6 +1116,24 @@ index 5bde1ee..e295ba6 100644
 +  .dashboard-controls__actions:has(.carrier-switch) {
 +    flex-wrap: wrap;
 +  }
++}
++
++.carrier-region {
++  box-sizing: border-box;
++  height: 32px;
++  max-width: min(145px, 100%);
++  border: 1px solid var(--glass-border);
++  border-radius: 6px;
++  padding: 0 6px;
++  color: var(--ink);
++  background: var(--glass-soft);
++  font: inherit;
++  font-size: 12px;
++}
++
++.carrier-region option {
++  color: var(--ink);
++  background: var(--background);
 +}
 diff --git a/src/types/cfsm.ts b/src/types/cfsm.ts
 index 301d61a..7aa89e6 100644
@@ -1120,9 +1186,15 @@ index 301d61a..7aa89e6 100644
    serverId: string
    source: ApiSource
 diff --git a/src/types/glassmorphism.ts b/src/types/glassmorphism.ts
-index 9aecb53..ccc9b72 100644
+index 9aecb53..fa3b093 100644
 --- a/src/types/glassmorphism.ts
 +++ b/src/types/glassmorphism.ts
+@@ -1,4 +1,4 @@
+-import type { ProbeTarget, ProbeValue, ProviderTags, Reachability } from './cfsm'
++import type { ProbeNode, ProbeTarget, ProbeValue, ProviderTags, Reachability } from './cfsm'
+ 
+ export interface GlassResourceMetric {
+   used: number | null
 @@ -11,6 +11,7 @@ export interface GlassLatencyMetric {
    label: string
    latency: ProbeValue
@@ -1131,6 +1203,14 @@ index 9aecb53..ccc9b72 100644
  }
  
  export interface GlassGpuMetric {
+@@ -80,6 +81,7 @@ export interface GlassServer {
+   tcpConnections: number | null
+   udpConnections: number | null
+   latency: GlassLatencyMetric[]
++  internationalTargets?: { target: ProbeNode; label: string }[]
+   history: GlassHistorySummary
+   gpus: GlassGpuMetric[]
+   connectivity: {
 diff --git a/src/utils/echarts.ts b/src/utils/echarts.ts
 index 0aa7570..deb794d 100644
 --- a/src/utils/echarts.ts
@@ -1153,28 +1233,32 @@ index 0aa7570..deb794d 100644
    TooltipComponent,
    LegendComponent,
 diff --git a/src/views/HomeView.vue b/src/views/HomeView.vue
-index 985b253..3772095 100644
+index 985b253..750937d 100644
 --- a/src/views/HomeView.vue
 +++ b/src/views/HomeView.vue
 @@ -38,6 +38,7 @@ import { parseSettingKeys } from '@/theme/settings'
  import { bootstrapKey } from '@/domain/bootstrap'
  import { injectedSiteTitleKey, injectedTitleForPrimary, resolveSiteTitle } from '@/domain/site-title'
  import { configReady } from '@/domain/config-readiness'
-+import { HOME_CARRIER_STORAGE_KEY, homeCarrier, type HomeCarrier } from '@/domain/home-carrier'
++import { HOME_CARRIER_STORAGE_KEY, HOME_REGIONS, homeCarrier, isHomeRegion, type HomeRoute } from '@/domain/home-carrier'
  import { issueReason } from '@/domain/issue-copy'
  import type { ServerSourceFailure } from '@/types/cfsm'
  import type { DashboardSort, DashboardViewMode, GlassServer } from '@/types/glassmorphism'
-@@ -79,6 +80,19 @@ const viewMode = computed({
+@@ -79,6 +80,23 @@ const viewMode = computed({
    get: () => theme.viewMode,
    set: (value: DashboardViewMode) => theme.setDashboardViewMode(value),
  })
-+const selectedCarrier = ref<HomeCarrier>('ct')
++const selectedCarrier = ref<HomeRoute>('ct')
++const rememberedRegion = ref<HomeRoute>('node_1')
 +try {
-+  selectedCarrier.value = homeCarrier(window.localStorage.getItem(HOME_CARRIER_STORAGE_KEY))
++  const saved = window.localStorage.getItem(HOME_CARRIER_STORAGE_KEY)
++  selectedCarrier.value = isHomeRegion(saved) ? saved : homeCarrier(saved)
++  if (isHomeRegion(saved)) rememberedRegion.value = saved
 +} catch {
 +  // Restricted storage does not prevent switching for this visit.
 +}
 +watch(selectedCarrier, (value) => {
++  if (isHomeRegion(value)) rememberedRegion.value = value
 +  try {
 +    window.localStorage.setItem(HOME_CARRIER_STORAGE_KEY, value)
 +  } catch {
@@ -1184,27 +1268,58 @@ index 985b253..3772095 100644
  const visibleAdminUrl = computed(() => (
    !siteConfigReady.value || (theme.runtime.hideAdminEntryWhenLoggedOut && app.config?.authorization !== true)
      ? null
-@@ -527,6 +541,7 @@ onUnmounted(() => realtime.stop())
+@@ -108,6 +126,18 @@ const quickControlKeys = computed(() => resolveQuickControlKeys(theme.runtime))
+ const glassServers = computed(() => (
+   glassServerMapper.map(serverStore.servers, app.config)
+ ))
++const internationalRegions = computed(() => HOME_REGIONS.flatMap(target => {
++  const option = glassServers.value.flatMap(server => server.internationalTargets ?? [])
++    .find(entry => entry.target === target)
++  return option ? [option] : []
++}))
++const activeRegion = computed(() => internationalRegions.value.find(entry => entry.target === selectedCarrier.value))
++const defaultRegion = computed(() => internationalRegions.value.find(entry => entry.target === rememberedRegion.value)
++  ?? internationalRegions.value[0])
++const activeRoute = computed(() => isHomeRegion(selectedCarrier.value)
++  ? (activeRegion.value?.target ?? defaultRegion.value?.target ?? 'ct')
++  : selectedCarrier.value)
++const regionLabel = computed(() => internationalRegions.value.find(entry => entry.target === activeRoute.value)?.label)
+ const summary = computed(() => summarizeServers(glassServers.value))
+ /*
+  * 总览里的剩余价值 / 月费用 / 年费用。只有选用了这些卡、价格对访客可见、而且确有跨币种换算时
+@@ -527,6 +557,9 @@ onUnmounted(() => realtime.stop())
                v-model:query="query"
                v-model:group="selectedGroup"
                v-model:view-mode="viewMode"
-+              v-model:carrier="selectedCarrier"
++              :carrier="activeRoute"
++              :international-regions="internationalRegions"
++              :default-region="defaultRegion?.target"
                :groups="groups"
                :quick-controls-enabled="theme.runtime.homeQuickControlsEnabled"
                :quick-control-keys="quickControlKeys"
-@@ -576,6 +591,7 @@ onUnmounted(() => realtime.stop())
+@@ -534,6 +567,7 @@ onUnmounted(() => realtime.stop())
+               :active-quick-filter="activeQuickFilter"
+               :tools-available="advancedToolsAvailable"
+               :tools-visible="showAdvancedTools"
++              @update:carrier="selectedCarrier = $event"
+               @quick-action="quickAction"
+               @toggle-tools="advancedToolsVisible = !advancedToolsVisible"
+             />
+@@ -576,6 +610,8 @@ onUnmounted(() => realtime.stop())
                  v-for="(server, index) in visibleServers"
                  :key="cardTransitionKey(server)"
                  :server="server"
-+                :carrier="selectedCarrier"
++                :carrier="activeRoute"
++                :region-label="regionLabel"
                  :show-source="showSource"
                  :density="theme.runtime.nodeCardSize"
                  :favorite="preferences.isFavorite(server.key)"
-@@ -590,6 +606,7 @@ onUnmounted(() => realtime.stop())
+@@ -590,6 +626,8 @@ onUnmounted(() => realtime.stop())
                v-else
                :key="selectedGroup"
                :servers="visibleServers"
-+              :carrier="selectedCarrier"
++              :carrier="activeRoute"
++              :region-label="regionLabel"
                :show-source="showSource"
                :favorite-keys="preferences.favorites"
                :metadata-enabled="theme.runtime.nodeListMetadataEnabled"
@@ -1249,10 +1364,10 @@ index 180a2ce..9c06b5b 100644
    it('「实时」档位的时间格式不沿用上一次选中的历史窗口', () => {
 diff --git a/tests/home-carrier.test.ts b/tests/home-carrier.test.ts
 new file mode 100644
-index 0000000..1dbf0e1
+index 0000000..c009abe
 --- /dev/null
 +++ b/tests/home-carrier.test.ts
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,41 @@
 +import { describe, expect, it } from 'vitest'
 +import { homeCarrier, homeProbe } from '@/domain/home-carrier'
 +import type { GlassHistorySummary, GlassLatencyMetric } from '@/types/glassmorphism'
@@ -1279,6 +1394,19 @@ index 0000000..1dbf0e1
 +  it('distinguishes current timeout, zero loss and a missing carrier', () => {
 +    expect(homeProbe(probes, history, 'cu')).toMatchObject({ label: '联通', latency: null, loss: 0, latencySamples: 0, lossSamples: 0 })
 +    expect(homeProbe(probes, history, 'cm')).toMatchObject({ label: '移动', latency: false, loss: false })
++  })
++})
++
++describe('international homepage route', () => {
++  it('shows an absent sample as missing and only an explicit 100% failure as timeout', () => {
++    const input = (latency: GlassLatencyMetric['latency'], packetLoss: GlassLatencyMetric['packetLoss']) => [
++      { target: 'node_1', label: '东京', latency, packetLoss, international: true },
++    ] satisfies GlassLatencyMetric[]
++    expect(homeProbe(input(null, null), history, 'node_1', '东京')).toMatchObject({ latency: false, loss: false })
++    expect(homeProbe(input(null, 100), history, 'node_1', '东京')).toMatchObject({ latency: null, loss: 100 })
++    expect(homeProbe(input(41, 0), history, 'node_1', '东京')).toMatchObject({ latency: 41, loss: 0 })
++    expect(homeProbe([{ target: 'node_1', label: '境内', latency: 10, packetLoss: 0 }], history, 'node_1', '东京'))
++      .toMatchObject({ label: '东京', latency: false, loss: false })
 +  })
 +})
 diff --git a/tests/ping-spike-chart.test.ts b/tests/ping-spike-chart.test.ts
