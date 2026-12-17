@@ -894,23 +894,32 @@
           </div>
         </div>
         <p class="text-muted text-sm">{{ trans.internationalTip }}</p>
+        <p class="text-muted text-sm">{{ trans.internationalPresetHint }}</p>
         <div class="ping-node-grid">
-          <div v-for="field in ['node_1', 'node_2']" :key="field" class="ping-node-item">
+          <div v-for="field in internationalSlots" :key="field" class="ping-node-item">
             <div class="ping-node-fields"><input type="text" v-model.trim="settings[`${field}_name`]" class="form-input ping-node-name"><span class="ping-node-arrow">→</span><input type="text" v-model.trim="settings[field]" :class="['form-input', { 'input-invalid': pingNodeErrors[field] }]" placeholder="host[:port] / [IPv6]:port"></div>
             <label class="text-sm">
               <input type="checkbox" v-model="settings.international_nodes" :value="field">
               {{ trans.internationalProbe }}
             </label>
-            <p v-if="pingNodeErrors[field]" class="text-red text-sm mt-1">{{ pingNodeErrors[field] }}</p>
-          </div>
-        </div>
-        <div class="ping-node-grid">
-          <div v-for="field in ['node_3', 'node_4']" :key="field" class="ping-node-item">
-            <div class="ping-node-fields"><input type="text" v-model.trim="settings[`${field}_name`]" class="form-input ping-node-name"><span class="ping-node-arrow">→</span><input type="text" v-model.trim="settings[field]" :class="['form-input', { 'input-invalid': pingNodeErrors[field] }]" placeholder="host[:port] / [IPv6]:port"></div>
-            <label class="text-sm">
-              <input type="checkbox" v-model="settings.international_nodes" :value="field">
-              {{ trans.internationalProbe }}
-            </label>
+            <div class="international-preset-row" data-international-preset>
+              <select
+                v-model="internationalPresetDrafts[field]"
+                class="form-input"
+                :aria-label="`${settings[`${field}_name`] || field} · ${trans.internationalPresetPlaceholder}`"
+              >
+                <option value="">{{ trans.internationalPresetPlaceholder }}</option>
+                <option v-for="preset in INTERNATIONAL_PRESETS" :key="preset.id" :value="preset.id">
+                  {{ internationalPresetName(preset) }}
+                </option>
+              </select>
+              <button
+                type="button"
+                class="btn btn-sm"
+                :disabled="!internationalPresetDrafts[field]"
+                @click="applyInternationalPreset(field)"
+              >{{ trans.internationalPresetApply }}</button>
+            </div>
             <p v-if="pingNodeErrors[field]" class="text-red text-sm mt-1">{{ pingNodeErrors[field] }}</p>
           </div>
         </div>
@@ -931,6 +940,8 @@ import PasskeyManager from './PasskeyManager.vue'
 import OneDriveArchive from './OneDriveArchive.vue'
 import { FRONTEND_WS_TIMEOUT_MINUTES_MAX, HISTORY } from '../../../utils/constants.js'
 import { PING_NODE_FIELDS, validatePingNode } from '../../../utils/pingNode.js'
+import { INTERNATIONAL_PRESETS, resolveInternationalPreset } from '../../../utils/internationalPresets.js'
+import { currentLang } from '../../../utils/i18n.js'
 import { LANGUAGES, LANGUAGE_MAP } from '../../../locales'
 import { NOTIFICATION_LANGUAGE_CODES } from '../../../../shared/languages.js'
 
@@ -966,6 +977,25 @@ const emit = defineEmits([
   'send-test-notification', 'query-d1-usage',
   'alert-message'
 ])
+
+const internationalSlots = ['node_1', 'node_2', 'node_3', 'node_4']
+const emptyPresetDrafts = () => Object.fromEntries(internationalSlots.map(field => [field, '']))
+const internationalPresetDrafts = ref(emptyPresetDrafts())
+
+watch(() => props.settings, () => {
+  internationalPresetDrafts.value = emptyPresetDrafts()
+})
+
+const internationalPresetName = preset => currentLang.value.startsWith('zh') ? preset.labelZh : preset.label
+
+const applyInternationalPreset = field => {
+  if (!internationalSlots.includes(field)) return
+  const preset = resolveInternationalPreset(internationalPresetDrafts.value[field])
+  if (!preset) return
+  props.settings[field] = preset.address
+  props.settings[`${field}_name`] = internationalPresetName(preset)
+  internationalPresetDrafts.value[field] = ''
+}
 
 const isLocalHostname = (value) => {
   try {

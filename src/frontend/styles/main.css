@@ -2348,6 +2348,22 @@ body::before {
     display: none;
 }
 
+.international-preset-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.international-preset-row select {
+    min-width: 0;
+}
+
+.international-preset-row button {
+    white-space: nowrap;
+}
+
 .ping-node-item .text-red {
     margin-bottom: 0;
 }
