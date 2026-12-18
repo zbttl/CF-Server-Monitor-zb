@@ -3,7 +3,7 @@ import {
   JWT_SECRET_MIN_LENGTH,
   SITE_SETTINGS_CACHE_TTL_MS
 } from './config.js';
-import { internationalSlots, normalizeReportTime } from './monitorOptions.js';
+import { internationalSlots, normalizeReportTime, RESOURCE_ALERT_DEFAULT_WINDOW, RESOURCE_ALERT_WINDOWS } from './monitorOptions.js';
 import { normalizePct } from './traffic.js';
 import {
   AUTO_LANGUAGE,
@@ -62,8 +62,6 @@ export const DEFAULT_NOTIFICATION_TIMEZONE = 'UTC';
 export { DEFAULT_NOTIFICATION_LANGUAGE };
 export const DEFAULT_EXPIRE_NOTIFICATION_TIME = '12';
 export const ALL_WSS_REPORT_HOURS = Object.freeze(Array.from({ length: 24 }, (_, hour) => hour));
-export const RESOURCE_ALERT_WINDOW_MIN = 5;
-export const RESOURCE_ALERT_WINDOW_MAX = 10;
 export const RESOURCE_ALERT_MODE_CONTINUOUS = 'continuous';
 export const RESOURCE_ALERT_MODE_AVERAGE = 'average';
 export const RESOURCE_ALERT_RULES_MAX = 20;
@@ -357,7 +355,7 @@ export function normalizeResourceAlertWindowMinutes(value) {
   const minutes = Number(value);
   if (
     Number.isInteger(minutes) &&
-    (minutes === 0 || (minutes >= RESOURCE_ALERT_WINDOW_MIN && minutes <= RESOURCE_ALERT_WINDOW_MAX))
+    (minutes === 0 || RESOURCE_ALERT_WINDOWS.includes(minutes))
   ) {
     return String(minutes);
   }
@@ -366,7 +364,7 @@ export function normalizeResourceAlertWindowMinutes(value) {
 
 export function normalizeResourceAlertIntervalMinutes(value) {
   const normalized = normalizeResourceAlertWindowMinutes(value);
-  return normalized === '0' ? String(RESOURCE_ALERT_WINDOW_MIN) : normalized;
+  return normalized === '0' ? String(RESOURCE_ALERT_DEFAULT_WINDOW) : normalized;
 }
 
 export function normalizeResourceAlertPercent(value) {

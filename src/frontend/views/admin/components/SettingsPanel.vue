@@ -934,6 +934,7 @@
 </template>
 
 <script setup>
+import { RESOURCE_ALERT_WINDOWS } from '../../../../utils/monitorOptions.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import HelpTooltip from '../../../components/HelpTooltip.vue'
 import PasskeyManager from './PasskeyManager.vue'
@@ -1437,8 +1438,7 @@ const resourceAlertMetricOptions = computed(() => [
 ])
 
 const resourceAlertIntervalOptions = computed(() => (
-  Array.from({ length: 6 }, (_, index) => {
-    const minutes = index + 5
+  RESOURCE_ALERT_WINDOWS.map(minutes => {
     const label = props.trans.resourceAlertIntervalMinutes
       ? props.trans.resourceAlertIntervalMinutes.replace('{minutes}', minutes)
       : `${minutes} min`

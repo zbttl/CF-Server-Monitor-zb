@@ -16,3 +16,7 @@ export function counterBytes(value) {
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
+
+export const RESOURCE_ALERT_SHORT_WINDOW = 3;
+export const RESOURCE_ALERT_DEFAULT_WINDOW = 5;
+export const RESOURCE_ALERT_WINDOWS = Object.freeze([RESOURCE_ALERT_SHORT_WINDOW, 5, 6, 7, 8, 9, 10]);

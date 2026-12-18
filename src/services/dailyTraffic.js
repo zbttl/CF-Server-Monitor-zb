@@ -36,7 +36,8 @@ export function reportChunks(rows, day, settings) {
   const header = `${yesterday} · ${day} (${settings.notification_timezone})`;
   const chunks = [];
   let chunk = header;
-  for (const {name, day: d, billing} of rows) {
+  const ranked = [...rows].sort((a, b) => (b.day?.total ?? -1) - (a.day?.total ?? -1));
+  for (const {name, day: d, billing} of ranked) {
     const label = String(name).replace(/[\r\n\t]/g, ' ').slice(0, 80);
     const usage = d?.total == null ? unknown :
       `↓ ${size(d.rx)} ↑ ${size(d.tx)} Σ ${size(d.total)}${d.partial ? ' (' + partial + ')' : ''}`;

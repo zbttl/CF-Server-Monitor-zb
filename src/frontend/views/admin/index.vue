@@ -610,6 +610,7 @@
 </template>
 
 <script setup>
+import { RESOURCE_ALERT_DEFAULT_WINDOW, RESOURCE_ALERT_WINDOWS } from '../../../utils/monitorOptions.js'
 import { ref, computed, onMounted, onScopeDispose, watch, nextTick, inject } from 'vue'
 import { startAuthentication, WebAuthnAbortService } from '@simplewebauthn/browser'
 import { useRoute, useRouter } from 'vue-router'
@@ -797,10 +798,10 @@ const normalizeResourceAlertModeSetting = (value) => {
 
 const normalizeResourceAlertIntervalSetting = (value) => {
   const minutes = Number(value)
-  if (Number.isInteger(minutes) && minutes >= 5 && minutes <= 10) {
+  if (RESOURCE_ALERT_WINDOWS.includes(minutes)) {
     return String(minutes)
   }
-  return '5'
+  return String(RESOURCE_ALERT_DEFAULT_WINDOW)
 }
 
 const normalizeResourceAlertMetricSetting = (value) => {

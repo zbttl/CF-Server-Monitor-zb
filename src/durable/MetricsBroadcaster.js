@@ -16,7 +16,8 @@ import { saveMetricsHistory } from '../database/schema.js';
 import { evaluateTrafficAlert } from '../services/notification.js';
 import { ensureServerOptimization } from '../database/indexOptimization.js';
 import { getServerDetail, clearServerDetailCache } from '../utils/cache.js';
-import { getWssReportScheduleState, loadSiteSettings } from '../utils/settings.js';
+import { getWssReportScheduleState, loadSiteSettings, normalizeResourceAlertIntervalMinutes } from '../utils/settings.js';
+import { RESOURCE_ALERT_SHORT_WINDOW } from '../utils/monitorOptions.js';
 import {
   AGENT_CONFIG_MD5_HEADER,
   AGENT_CONFIG_LEGACY_SCHEMA_VERSION,
@@ -1968,12 +1969,11 @@ export class MetricsBroadcaster {
 
   _evaluateResourceAlertRule(rule = {}, now = Date.now(), options = {}) {
     const compact = options.resultFormat === RESOURCE_ALERT_COMPACT_RESULT_FORMAT;
-    const windowMinutesNumber = Number(rule.windowMinutes);
-    const windowMinutes = Number.isInteger(windowMinutesNumber)
-      ? Math.max(5, Math.min(10, windowMinutesNumber))
-      : 5;
+    const windowMinutes = Number(normalizeResourceAlertIntervalMinutes(rule.windowMinutes));
     const cutoffMinute = getAlertCutoffMinute(now, windowMinutes);
     const mode = normalizeResourceAlertMode(rule.mode);
+    const needsFullWindow = mode === RESOURCE_ALERT_MODE_CONTINUOUS && windowMinutes === RESOURCE_ALERT_SHORT_WINDOW;
+    const hasFullWindow = samples => new Set(samples.map(sample => sample.minuteTs)).size === windowMinutes;
     const thresholds = normalizeThresholds(rule.thresholds);
     const metricThresholds = [
       ['cpu', thresholds.cpu],
@@ -1994,8 +1994,12 @@ export class MetricsBroadcaster {
     }
 
     for (const serverId of rule.serverIds || []) {
-      const samples = (this.resourceAlertWindows.get(serverId)?.samples || [])
-        .filter(sample => sample && Number(sample.minuteTs) >= cutoffMinute)
+      const storedSamples = this.resourceAlertWindows.get(serverId)?.samples || [];
+      // Cron may run before the agent's first report for the current minute.
+      const latestBucket = needsFullWindow ? Math.max(...storedSamples.map(sample => Number(sample?.minuteTs) || 0)) : 0;
+      const fromMinute = needsFullWindow ? getAlertCutoffMinute(latestBucket, windowMinutes) : cutoffMinute;
+      const samples = storedSamples
+        .filter(sample => sample && Number(sample.minuteTs) >= fromMinute)
         .sort((a, b) => a.minuteTs - b.minuteTs);
       if (!hasSufficientResourceAlertSamples(samples, windowMinutes)) continue;
 
@@ -2009,7 +2013,8 @@ export class MetricsBroadcaster {
         const metricSamples = samples
           .map(sample => ({ sample, value: getMetricValue(sample, metric) }))
           .filter(item => item.value !== null);
-        if (!hasSufficientResourceAlertSamples(metricSamples.map(item => item.sample), windowMinutes)) {
+        const validSamples = metricSamples.map(item => item.sample);
+        if (needsFullWindow ? !hasFullWindow(validSamples) : !hasSufficientResourceAlertSamples(validSamples, windowMinutes)) {
           canEvaluateAllMetrics = false;
           break;
         }

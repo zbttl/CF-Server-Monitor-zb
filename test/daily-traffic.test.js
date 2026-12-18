@@ -229,3 +229,16 @@ test('D1 settings opt in explicitly, preserve grouping cutoffs and collect from 
   assert.equal(result.rows[0].total,11);
   assert.equal(await dailyStatus(db),null);
 });
+
+test('daily report sorts by yesterday total, not billing usage, with unknowns last', () => {
+  const rows = [
+    {name: 'unknown', day: null, billing: {used: 99999}},
+    {name: 'zero', day: {rx: 0, tx: 0, total: 0}, billing: {used: 5000}},
+    {name: 'middle', day: {rx: 10, tx: 2, total: 12}, billing: {used: 500}},
+    {name: 'top', day: {rx: 5, tx: 100, total: 105, partial: true}, billing: {used: 0}},
+    {name: 'tie', day: {rx: 0, tx: 12, total: 12}, billing: {used: 0}}
+  ];
+  const report = reportChunks(rows, '2026-12-31', settings).join('\n');
+  assert.deepEqual([...report.matchAll(/^([a-z]+) · /gm)].map(m => m[1]), ['top', 'middle', 'tie', 'zero', 'unknown']);
+  assert.equal(rows[0].name, 'unknown');
+});

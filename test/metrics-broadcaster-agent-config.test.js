@@ -1509,3 +1509,23 @@ test('WSS history persistence keeps samples received during a D1 flush for the n
     Date.now = originalNow;
   }
 });
+
+test('continuous 3-minute resource rule requires three consecutive valid minute buckets', () => {
+  const broadcaster = makeBroadcaster();
+  const minute = 60_000;
+  const now = 100 * minute + 10_000;
+  const [rule] = normalizeResourceAlertRules([{ id: 'cpu3', name: 'CPU 3', metric: 'cpu',
+    threshold: '80', intervalMinutes: '3', mode: 'continuous' }]);
+  assert.equal(rule.intervalMinutes, '3');
+  const evaluate = entries => {
+    broadcaster.resourceAlertWindows.set('server-1', { samples: entries.map(([offset, cpu]) => ({
+      minuteTs: (100 + offset) * minute, ts: (100 + offset) * minute, cpu
+    })) });
+    return broadcaster._evaluateResourceAlertRule({ ruleId: 'cpu3', mode: 'continuous',
+      windowMinutes: 3, serverIds: ['server-1'], thresholds: { cpuPercent: 80 } }, now);
+  };
+  assert.equal(evaluate([[-2, 81], [-1, 82], [0, 83]]).alerts.length, 1);
+  assert.equal(evaluate([[-3, 81], [-2, 82], [-1, 83]]).alerts.length, 1);
+  assert.equal(evaluate([[-3, 90], [-2, 81], [0, 83]]).alerts.length, 0);
+  assert.equal(evaluate([[-2, 81], [-1, 80], [0, 83]]).alerts.length, 0);
+});
