@@ -1,4 +1,4 @@
-import { readMonth, validMonth } from '../database/dailyTraffic.js';
+import { readMonth, validMonth, TRAFFIC_TIMEZONE } from '../database/dailyTraffic.js';
 import { internationalSlots } from '../utils/monitorOptions.js';
 import { checkAuth, hasAppPasswordAccess, simpleAuthResponse } from '../middleware/auth.js';
 import { getDashboardLatencyHistory, getLatestMetrics, getLatestMetricsForAllServers } from '../database/schema.js';
@@ -200,7 +200,7 @@ export async function handleDailyTrafficAPI(request, env, sys) {
   if (!id || (month !== null && !validMonth(month))) return createBadRequestResponse('Expected id and optional YYYY-MM');
   const server = await getServerDetail(env.DB, id, canViewPrivate);
   if (!server) return createNotFoundResponse('Server not found');
-  return createSuccessResponse(await readMonth(env.DB, server, sys.notification_timezone, month),
+  return createSuccessResponse(await readMonth(env.DB, server, TRAFFIC_TIMEZONE, month),
     { 'Cache-Control': 'private, no-store' });
 }
 

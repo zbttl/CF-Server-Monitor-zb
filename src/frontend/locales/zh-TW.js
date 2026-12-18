@@ -228,7 +228,7 @@ export default {
   dailyError: "流量載入失敗，請重新整理",
   dailyNote: "每 5 分鐘採樣累計位元組。淡色為不完整，點為無樣本；日界可能有幾分鐘偏差。",
   dailyReport: "每日流量報告",
-  dailyReportTip: "依通知時區彙總昨日收發與本帳期用量、剩餘。啟用時若已過指定時間，會補發一次。",
+  dailyReportTip: "昨日流量依 UTC 日曆日統計，發送時間依通知時區。啟用後若已過發送時間且統計日已結束，會補發一次。",
   dailyTime: "傳送時間",
   dailySent: "傳送成功",
   dailyFailed: "未全部送達",

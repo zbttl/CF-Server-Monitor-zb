@@ -1,5 +1,8 @@
 import { counterBytes } from '../utils/monitorOptions.js';
 
+// Persist a stable day boundary independently of notification preferences.
+export const TRAFFIC_TIMEZONE = 'UTC';
+
 const MINUTE = 60_000;
 const MAX_GAP = 15 * MINUTE;
 const DAY_MS = 86400000;

@@ -1,6 +1,6 @@
 import { GB, getTrafficUsageBytes, normalizeTrafficLimitGb } from '../utils/traffic.js';
 import { counterBytes, normalizeReportTime } from '../utils/monitorOptions.js';
-import { calendar, collectDaily, ensureDailyTables, readYesterday } from '../database/dailyTraffic.js';
+import { calendar, collectDaily, ensureDailyTables, readYesterday, TRAFFIC_TIMEZONE } from '../database/dailyTraffic.js';
 import { getLatestMetricsForAllServers } from '../database/schema.js';
 import { getAllServers } from '../utils/cache.js';
 import { hasNotificationTarget, sendNotification } from './notification.js';
@@ -33,7 +33,7 @@ function size(bytes) {
 
 export function reportChunks(rows, day, settings) {
   const [, yesterday, cycle, left, partial, unknown] = messages[settings.notification_language] || messages.en;
-  const header = `${yesterday} · ${day} (${settings.notification_timezone})`;
+  const header = `${yesterday} · ${day} (${TRAFFIC_TIMEZONE})`;
   const chunks = [];
   let chunk = header;
   const ranked = [...rows].sort((a, b) => (b.day?.total ?? -1) - (a.day?.total ?? -1));
@@ -62,6 +62,16 @@ function due(settings, date) {
     && date.time >= normalizeReportTime(settings.daily_report_time);
 }
 
+// Use the notification calendar to choose one report date per local day,
+// but only read that date after its UTC day has closed.
+function dueReportDate(settings, now) {
+  const local = calendar(now, settings.notification_timezone);
+  if (!due(settings, local)) return null;
+  const utc = calendar(now, TRAFFIC_TIMEZONE);
+  if (local.yesterday > utc.yesterday) return null;
+  return { ...utc, yesterday: local.yesterday };
+}
+
 async function claimed(db, date) {
   await ensureDailyTables(db);
   return db.prepare('SELECT 1 FROM traffic_daily_send WHERE day=?').bind(date.yesterday).first();
@@ -71,8 +81,8 @@ async function claimed(db, date) {
 // An ambiguous network error may already have delivered a chunk: never replay
 // it automatically. Save only counts/state, never provider errors or secrets.
 export async function sendDaily(db, settings, servers, latest, now, send = sendNotification) {
-  const date = calendar(now, settings.notification_timezone);
-  if (!servers.length || !due(settings, date)) return;
+  const date = dueReportDate(settings, now);
+  if (!servers.length || !date) return;
   const days = await readYesterday(db, servers, date);
   const chunks = reportChunks(servers.map((s, i) => ({
     name: s.name || s.id, day: days[i], billing: billingUsage(s, latest.get(s.id), now)
@@ -99,16 +109,15 @@ export async function sendDaily(db, settings, servers, latest, now, send = sendN
 }
 
 export async function runDailyTraffic(db, settings, now, scheduledTime = now) {
-  const date = calendar(now, settings.notification_timezone);
-  // The event may arrive late. Use its minute for cadence, actual time for
-  // reading samples and catching up one delivery for the current local day.
-  const collect = Number(calendar(scheduledTime, date.zone).time.slice(3)) % 5 === 0;
-  const notify = due(settings, date) && !(await claimed(db, date));
+  // Keep five-minute sampling on the UTC clock, even if notifications change.
+  const collect = new Date(scheduledTime).getUTCMinutes() % 5 === 0;
+  const date = dueReportDate(settings, now);
+  const notify = date && !(await claimed(db, date));
   if (!collect && !notify) return;
 
   const servers = await getAllServers(db);
   if (!servers.length) return;
   const latest = await getLatestMetricsForAllServers(db);
-  if (collect) await collectDaily(db, servers, latest, date.zone, now);
+  if (collect) await collectDaily(db, servers, latest, TRAFFIC_TIMEZONE, now);
   if (notify) await sendDaily(db, settings, servers, latest, now);
 }

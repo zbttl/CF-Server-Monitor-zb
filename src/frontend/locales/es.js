@@ -227,7 +227,7 @@ export default {
   dailyError: "No se pudo cargar el tráfico. Actualiza para reintentar.",
   dailyNote: "Contadores cada 5 min. Barras tenues: parcial; puntos: sin datos. Puede haber unos minutos de desfase a medianoche.",
   dailyReport: "Informe diario de tráfico",
-  dailyReportTip: "Recepción y envío de ayer, uso y saldo del ciclo en la zona de notificación. Si se activa tarde, se envía una vez.",
+  dailyReportTip: "El tráfico diario se mide por día UTC. El envío usa la zona horaria de notificación y espera al cierre del día UTC.",
   dailyTime: "Enviar a las",
   dailySent: "Enviado",
   dailyFailed: "Envío incompleto",

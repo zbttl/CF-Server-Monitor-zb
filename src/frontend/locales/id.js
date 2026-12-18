@@ -227,7 +227,7 @@ export default {
   dailyError: "Gagal memuat trafik. Muat ulang untuk mencoba lagi.",
   dailyNote: "Penghitung bita tiap 5 menit. Batang pudar: sebagian; titik: tanpa sampel. Batas tengah malam bisa berbeda beberapa menit.",
   dailyReport: "Laporan trafik harian",
-  dailyReportTip: "Trafik kemarin, pemakaian dan sisa siklus menurut zona waktu notifikasi. Jika diaktifkan setelah jadwal, satu laporan dikirim.",
+  dailyReportTip: "Trafik dihitung per hari UTC. Pengiriman mengikuti zona waktu notifikasi dan menunggu hari UTC berakhir.",
   dailyTime: "Kirim pukul",
   dailySent: "Terkirim",
   dailyFailed: "Pengiriman tidak lengkap",

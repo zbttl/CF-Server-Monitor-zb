@@ -227,7 +227,7 @@ export default {
   dailyError: "Échec du chargement du trafic. Actualisez pour réessayer.",
   dailyNote: "Compteurs relevés toutes les 5 min. Barres pâles : partiel ; points : aucune donnée. Décalage possible de quelques minutes à minuit.",
   dailyReport: "Rapport de trafic quotidien",
-  dailyReportTip: "Trafic d’hier et consommation et solde du cycle, selon le fuseau des notifications. Un envoi de rattrapage en cas d’activation tardive.",
+  dailyReportTip: "Le trafic quotidien est compté par jour UTC. L’envoi suit le fuseau des notifications et attend la fin du jour UTC.",
   dailyTime: "Envoyer à",
   dailySent: "Envoyé",
   dailyFailed: "Envoi incomplet",

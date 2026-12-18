@@ -227,7 +227,7 @@ export default {
   dailyError: "Traffic unavailable. Refresh to retry.",
   dailyNote: "Byte counters sampled every 5 min. Faded bars: partial; dots: no samples. Midnight attribution can vary by a few minutes.",
   dailyReport: "Daily traffic report",
-  dailyReportTip: "Yesterday’s RX/TX and current cycle usage and balance in the notification time zone. Enabling after the scheduled time sends one catch-up report.",
+  dailyReportTip: "Daily traffic is measured by UTC calendar day. Delivery uses the notification time zone and waits for the UTC day to end.",
   dailyTime: "Send at",
   dailySent: "Sent",
   dailyFailed: "Delivery incomplete",

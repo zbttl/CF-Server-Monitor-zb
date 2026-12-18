@@ -228,7 +228,7 @@ export default {
   dailyError: "流量加载失败，请刷新重试",
   dailyNote: "每 5 分钟按累计字节采样。淡色为不完整，点为无样本；日界附近可能有几分钟偏差。",
   dailyReport: "每日流量报告",
-  dailyReportTip: "按通知时区汇总昨日收发和当前账期用量、剩余。启用后若已过发送时间，会补发一次。",
+  dailyReportTip: "昨日流量按 UTC 自然日统计，发送时间按通知时区。启用后若已过发送时间且统计日已结束，会补发一次。",
   dailyTime: "发送时间",
   dailySent: "发送成功",
   dailyFailed: "未全部送达",

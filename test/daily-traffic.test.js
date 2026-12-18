@@ -121,12 +121,12 @@ test('report sends one aggregate yesterday digest, gated by opt-in, time and ato
   assert.equal(sent.length, 0);
   for (const [off, rx, tx] of [[-10, 20, 35],[-5, 26, 41]]) {
     const entry = sample(off, rx, tx);
-    await collectDaily(db, servers, new Map([['a', entry]]), zone, entry.timestamp);
+    await collectDaily(db, servers, new Map([['a', entry]]), 'UTC', entry.timestamp);
   }
   await Promise.all([run(), run()]);
   await run(settings, at + minute);
   assert.equal(sent.length, 1);
-  assert.match(sent[0], /2026-12-31/);
+  assert.match(sent[0], /2026-12-31 \(UTC\)/);
   assert.match(sent[0], /No sample/);
   assert.match(sent[0], /12 B/);
   assert.match(sent[0], /3 GiB/);
@@ -157,7 +157,16 @@ test('monthly API respects site, hidden server, traffic visibility and date vali
   assert.equal((await run('id=visible&month=2026-17')).status,400);
   assert.notEqual((await run('id=visible', { ...sys, is_public:'false' })).status,200);
   assert.notEqual((await run('id=visible', { ...sys, show_tf:'false' })).status,200);
-  assert.equal((await run('id=visible')).status,200);
+  const visible = { ...server, id: 'visible' };
+  for (const [off, rx] of [[-10, 20],[-5, 27]]) {
+    const entry = sample(off, rx, 0);
+    await collectDaily(DB, [visible], new Map([['visible', entry]]), 'UTC', entry.timestamp);
+  }
+  const response = await run('id=visible&month=2026-12', { ...sys, notification_timezone: zone });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.zone, 'UTC');
+  assert.equal(data.rows[0].total, 7);
 });
 
 test('international slots are opt-in and bounded; no extra targets, no reduction of domestic coverage', () => {
@@ -225,8 +234,9 @@ test('D1 settings opt in explicitly, preserve grouping cutoffs and collect from 
     clearAllCaches();
     await runDailyTraffic(db, updated, m.timestamp);
   }
-  const result = await readMonth(db,server,zone,'2027-01',zero+5*minute);
-  assert.equal(result.rows[0].total,11);
+  const result = await readMonth(db, server, 'UTC', '2026-12', zero + 5 * minute);
+  assert.equal(result.rows[0]?.total, 11);
+  assert.equal((await readMonth(db, server, zone, '2027-01', zero + 5 * minute)).rows.length, 0);
   assert.equal(await dailyStatus(db),null);
 });
 
@@ -241,4 +251,17 @@ test('daily report sorts by yesterday total, not billing usage, with unknowns la
   const report = reportChunks(rows, '2026-12-31', settings).join('\n');
   assert.deepEqual([...report.matchAll(/^([a-z]+) · /gm)].map(m => m[1]), ['top', 'middle', 'tie', 'zero', 'unknown']);
   assert.equal(rows[0].name, 'unknown');
+});
+
+test('an early local send time waits for the intended UTC day to close', async t => {
+  const db = await d1(t);
+  const sent = [];
+  const at = Date.parse('2027-01-01T16:30:00Z'); // Jan 2 00:30 in Beijing
+  const run = now => sendDaily(db, { ...settings, daily_report_time: '00:30' }, [server], new Map(), now,
+    async (_, msg) => { sent.push(msg); });
+  await run(at);
+  assert.equal(sent.length, 0);
+  await run(Date.parse('2027-01-02T00:00:00Z'));
+  assert.match(sent[0], /昨日 · 2027-01-01 \(UTC\)/);
+  assert.equal((await dailyStatus(db)).day, '2027-01-01');
 });

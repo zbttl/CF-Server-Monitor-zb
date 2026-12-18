@@ -1,4 +1,4 @@
-import { calendar, readYesterday } from '../database/dailyTraffic.js';
+import { calendar, readYesterday, TRAFFIC_TIMEZONE } from '../database/dailyTraffic.js';
 
 const LOGIN = 'https://login.microsoftonline.com/consumers/oauth2/v2.0';
 const GRAPH = 'https://graph.microsoft.com/v1.0';
@@ -313,7 +313,7 @@ export async function putArchiveFile(access, folder, day, body) {
 export async function runOneDriveArchive(env, site, now = Date.now(), scheduledTime = now, manual = false) {
   const config = archiveConfiguration(env, site);
   if (!config) return 'unconfigured';
-  const date = calendar(now, site.notification_timezone);
+  const date = calendar(now, TRAFFIC_TIMEZONE);
   if (date.time < '00:20') {
     if (manual) throw new ArchiveError('day_closing');
     return 'not_due';

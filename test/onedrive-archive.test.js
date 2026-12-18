@@ -75,10 +75,10 @@ test('device flow minimizes scope, rate limits polling, isolates installation fo
   INSERT INTO servers VALUES('001','greencloud',1,0,0),('002','unknown',2,0,0);`);
   await ensureDailyTables(db);
   db.raw.exec(`INSERT INTO traffic_daily(zone,day,server_key,last_ts,raw_rx,raw_tx,boot,nic,rx,tx,intervals,partial)
-    VALUES('Asia/Shanghai','2026-12-16','["001",0,0]',1797436500000,3,4,'','',3,4,20,0)`);
+    VALUES('UTC','2026-12-16','["001",0,0]',1797436500000,3,4,'','',3,4,20,0)`);
   const env = makeEnv(db);
   const config = archiveConfiguration(env);
-  const now = Date.parse('2026-12-16T16:30:00.000Z');
+  const now = Date.parse('2026-12-17T00:30:00.000Z');
   const client = '7f763a9d-b2e7-44c5-8a8d-cd5960cb5d6b';
   let tokenCount = 0, uploadCount = 0, folderName;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
@@ -119,7 +119,7 @@ test('device flow minimizes scope, rate limits polling, isolates installation fo
     assert.match(url, /\/me\/drive\/items\/installation-folder:\/daily-traffic-2026-12-16\.csv:\/content\?@microsoft.graph.conflictBehavior=fail$/);
     assert.equal(options.headers['If-None-Match'], '*');
     assert.equal(options.headers.Authorization, 'Bearer access-4');
-    assert.match(options.body, /greencloud",3,4,7,(partial|complete)/);
+    assert.match(options.body, /2026-12-16,"UTC","greencloud",3,4,7,(partial|complete)/);
     return Response.json({ file: {} }, { status: 201 });
   });
   assert.deepEqual(await archiveStatus({}), { configured: false, connected: false, enabled: false });
