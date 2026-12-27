@@ -1,40 +1,164 @@
 name: Upstream Sync
 
-permissions:
-  contents: write
-
 on:
   schedule:
-    - cron: "0 0 * * *" # every day
+    - cron: "0 0 * * *"
   workflow_dispatch:
+    inputs:
+      force_retry:
+        description: Retry an already recorded blocker
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_URL: https://github.com/huilang-me/CF-Server-Monitor.git
 
 jobs:
-  sync_latest_from_upstream:
-    name: Sync latest commits from upstream repo
+  validate:
+    name: Check and test an isolated upstream merge
+    if: github.event.repository.fork && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    if: ${{ github.event.repository.fork }}
-
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      base: ${{ steps.prepare.outputs.base }}
+      upstream: ${{ steps.prepare.outputs.upstream }}
+      tree: ${{ steps.prepare.outputs.tree }}
+      status: ${{ steps.verify.outputs.status || steps.prepare.outputs.status }}
+      reason: ${{ steps.verify.outputs.reason || steps.prepare.outputs.reason }}
     steps:
-      # Step 1: run a standard checkout action
-      - name: Checkout target repo
-        uses: actions/checkout@v3
-
-      # Step 2: run the sync action
-      - name: Sync upstream changes
-        id: sync
-        uses: aormsby/Fork-Sync-With-Upstream-action@v3.4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          upstream_sync_repo: huilang-me/CF-Server-Monitor
-          upstream_sync_branch: main
-          target_sync_branch: main
-          target_repo_token: ${{ secrets.GITHUB_TOKEN }} # automatically generated, no need to set
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
 
-          # Set test_mode true to run tests instead of the true action!!
-          test_mode: false
-
-      - name: Sync check
-        if: failure()
+      - name: Inspect and prepare
+        id: prepare
+        env:
+          FORCE_RETRY: ${{ inputs.force_retry || false }}
+        shell: bash
         run: |
-          echo "[Error] 由于上游仓库的 workflow 文件变更，导致 GitHub 自动暂停了本次自动更新，请前往仓库页面手动执行 Sync Fork 操作。"
-          echo "[Error] Due to a change in the workflow file of the upstream repository, GitHub has automatically suspended the scheduled automatic update. You need to manually sync your fork."
+          bash scripts/upstream-sync.sh prepare "$UPSTREAM_URL" "$GITHUB_OUTPUT" "$FORCE_RETRY" "$GITHUB_SHA"
+
+      - name: Report unchanged or previously blocked update
+        if: steps.prepare.outputs.status == 'no-update' || steps.prepare.outputs.status == 'already-blocked' || steps.prepare.outputs.status == 'stale'
+        env:
+          STATUS: ${{ steps.prepare.outputs.status }}
+          BASE: ${{ steps.prepare.outputs.base }}
+          UPSTREAM: ${{ steps.prepare.outputs.upstream }}
+          REASON: ${{ steps.prepare.outputs.reason }}
+        run: |
+          {
+            echo "### Upstream Sync: $STATUS"
+            echo "- main: $BASE"
+            echo "- upstream: $UPSTREAM"
+            if [ "$STATUS" = already-blocked ]; then
+              echo "- Recorded blocker: $REASON"
+              echo "No repeat failure notification for this unchanged SHA pair. Resolve manually or run with force_retry."
+            elif [ "$STATUS" = stale ]; then
+              echo "Main moved since this workflow began. The next scheduled or manual run will use the new workflow revision."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$STATUS" = already-blocked ]; then
+            echo "::warning::Upstream still blocked ($REASON); no code changed."
+          fi
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: steps.prepare.outputs.status == 'candidate'
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Full tests and both frontend builds
+        id: verify
+        if: steps.prepare.outputs.status == 'candidate'
+        env:
+          EXPECTED_TREE: ${{ steps.prepare.outputs.tree }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          clean_env() {
+            env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STEP_SUMMARY "$@"
+          }
+          blocked() {
+            echo "status=blocked" >> "$GITHUB_OUTPUT"
+            echo "reason=$1" >> "$GITHUB_OUTPUT"
+            echo "::error::Candidate blocked: $1"
+            # The final job persists the marker and fails this first attempt visibly.
+            exit 0
+          }
+          clean_env npm ci || blocked dependency-install-failed
+          clean_env npm run test:all || blocked test-failed
+          clean_env bash test/upstream-sync.test.sh || blocked test-failed
+          clean_env npm run build:frontend || blocked build-failed
+          clean_env npm run build:github-page || blocked pages-build-failed
+          if [[ "$(git rev-parse HEAD^{tree})" != "$EXPECTED_TREE" ]] || ! git diff --quiet HEAD; then
+            echo 'Validation unexpectedly changed tracked source or HEAD.'
+            blocked test-failed
+          fi
+          echo "status=validated" >> "$GITHUB_OUTPUT"
+
+  finalize:
+    name: Publish only the exact validated tree or record a blocker
+    needs: validate
+    if: needs.validate.outputs.status == 'validated' || needs.validate.outputs.status == 'blocked'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # A fresh runner checks out the original trusted workflow revision, never the candidate.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Record first blocker and request manual intervention
+        if: needs.validate.outputs.status == 'blocked'
+        env:
+          BASE: ${{ needs.validate.outputs.base }}
+          UPSTREAM: ${{ needs.validate.outputs.upstream }}
+          REASON: ${{ needs.validate.outputs.reason }}
+        run: |
+          bash scripts/upstream-sync.sh block "$BASE" "$UPSTREAM" "$REASON"
+          {
+            echo "### Upstream Sync blocked: $REASON"
+            echo "- main: $BASE"
+            echo "- upstream: $UPSTREAM"
+            echo "Main unchanged. This pair is recorded; scheduled repeats are skipped. Resolve manually, or rerun with force_retry."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Upstream update blocked ($REASON). See validation logs; main is unchanged."
           exit 1
+
+      - name: Reconstruct and publish validated tree
+        id: publish
+        if: needs.validate.outputs.status == 'validated'
+        env:
+          BASE: ${{ needs.validate.outputs.base }}
+          UPSTREAM: ${{ needs.validate.outputs.upstream }}
+          TREE: ${{ needs.validate.outputs.tree }}
+        run: |
+          bash scripts/upstream-sync.sh publish "$UPSTREAM_URL" "$BASE" "$UPSTREAM" "$TREE" "$GITHUB_OUTPUT"
+
+      - name: Record publish result
+        if: steps.publish.outputs.status == 'published' || steps.publish.outputs.status == 'stale'
+        env:
+          STATUS: ${{ steps.publish.outputs.status }}
+          COMMIT: ${{ steps.publish.outputs.commit }}
+        run: |
+          echo "### Upstream Sync: $STATUS" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$STATUS" = stale ]; then
+            echo 'Main or upstream moved during validation. Nothing published; the next scheduled or manual run will retry.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Merged and tested commit: $COMMIT" >> "$GITHUB_STEP_SUMMARY"
+            echo 'GitHub-token pushes do not trigger other workflows. Production deployment is unchanged; use the existing deployment workflows via workflow_dispatch when ready.' >> "$GITHUB_STEP_SUMMARY"
+          fi
