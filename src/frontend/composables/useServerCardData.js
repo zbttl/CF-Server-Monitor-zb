@@ -285,8 +285,22 @@ export function useServerCardData(props) {
   }
 
   const isPingDisabled = (ping) => ping === false || ping === 'false'
+  const noSampleText = computed(() => trans.value.noSamples)
+  const neutralProbeColor = 'rgba(255, 255, 255, 0.08)'
+  const isMissingProbeMetric = (value) => value === null || value === undefined || value === ''
+  const hasPositiveLoss = (value) => {
+    const normalized = normalizeProbeMetricValue(value)
+    return typeof normalized === 'number' && Number.isFinite(normalized) && normalized > 0
+  }
+  const getProbeStatus = (ping, loss) => {
+    if (isPingDisabled(ping) && isPingDisabled(loss)) return 'disabled'
+    if (isPingValid(ping)) return 'value'
+    if (isMissingProbeMetric(ping) && !hasPositiveLoss(loss)) return 'no-sample'
+    return 'timeout'
+  }
 
-  const getPingColor = (ping) => {
+  const getPingColor = (ping, loss = null) => {
+    if (getProbeStatus(ping, loss) === 'no-sample') return neutralProbeColor
     if (!isPingValid(ping)) return 'var(--accent-red)'
     const val = parseInt(ping)
     if (val < PING.GOOD_THRESHOLD) return 'var(--accent-green)'
@@ -297,16 +311,26 @@ export function useServerCardData(props) {
 
   const getLossColor = (loss) => {
     const value = normalizeProbeMetricValue(loss)
-    if (value === null || value === false) return 'rgba(255, 255, 255, 0.08)'
+    if (value === null || value === false) return neutralProbeColor
     if (value <= 0) return 'var(--accent-green)'
     if (value < 5) return 'var(--accent-blue)'
     if (value < 20) return 'var(--accent-yellow)'
     return 'var(--accent-red)'
   }
 
-  const formatPingValue = (value) => isPingValid(value) ? `${Math.round(Number(value))}ms` : trans.value.timeout
-  const formatLossValue = (value) => formatPercentValue(normalizeProbeMetricValue(value))
-  const noSampleText = computed(() => trans.value.noSamples)
+  const formatPingValue = (value, loss = null) => {
+    const status = getProbeStatus(value, loss)
+    if (status === 'value') return `${Math.round(Number(value))}ms`
+    if (status === 'no-sample' || status === 'disabled') return noSampleText.value
+    return trans.value.timeout
+  }
+
+  const formatLossValue = (value) => {
+    const normalized = normalizeProbeMetricValue(value)
+    if (typeof normalized === 'number' && Number.isFinite(normalized)) return formatPercentValue(normalized)
+    if (isMissingProbeMetric(value) || isPingDisabled(value)) return noSampleText.value
+    return trans.value.timeout
+  }
 
   const formatLatencyTimeText = (timestamp) => {
     const startTs = normalizeLatencyTimestamp(timestamp, 0)
@@ -320,14 +344,13 @@ export function useServerCardData(props) {
     return timeText ? `${timeText} · ${summary}` : summary
   }
 
-  const formatPingBucketSummary = (hasPing, ping, offline) => {
-    if (offline) return trans.value.offline
+  const formatPingBucketSummary = (hasPing, ping, loss) => {
     if (hasPing) return `${trimFixed(ping, 1)} ms`
+    if (hasPositiveLoss(loss)) return trans.value.timeout
     return noSampleText.value
   }
 
-  const formatLossBucketSummary = (hasLoss, loss, offline) => {
-    if (offline) return trans.value.offline
+  const formatLossBucketSummary = (hasLoss, loss) => {
     if (hasLoss) return `${trimFixed(loss, 1)}%`
     return noSampleText.value
   }
@@ -406,18 +429,17 @@ export function useServerCardData(props) {
       const timestamp = pingPoint?.ts ?? lossPoint?.ts ?? null
       const hasPing = typeof ping === 'number' && Number.isFinite(ping) && ping >= 0
       const hasLoss = typeof loss === 'number' && Number.isFinite(loss)
-      const offline = !hasPing && !hasLoss
-      const pingSummary = formatPingBucketSummary(hasPing, ping, offline)
-      const lossSummary = formatLossBucketSummary(hasLoss, loss, offline)
+      const pingSummary = formatPingBucketSummary(hasPing, ping, loss)
+      const lossSummary = formatLossBucketSummary(hasLoss, loss)
       return {
         ping,
         loss,
         pingHeight: hasPing ? 84 : 25,
         lossHeight: hasLoss ? 84 : 25,
-        pingColor: hasPing ? getPingColor(ping) : 'var(--accent-red)',
-        lossColor: offline ? 'var(--accent-red)' : getLossColor(loss),
+        pingColor: hasPing ? getPingColor(ping, loss) : (hasPositiveLoss(loss) ? 'var(--accent-red)' : neutralProbeColor),
+        lossColor: hasLoss ? getLossColor(loss) : neutralProbeColor,
         pingOpacity: hasPing ? 0.94 : 0.52,
-        lossOpacity: hasLoss ? 0.94 : (offline ? 0.52 : 0.42),
+        lossOpacity: hasLoss ? 0.94 : 0.42,
         pingTooltip: formatBucketTooltip(timestamp, pingSummary),
         lossTooltip: formatBucketTooltip(timestamp, lossSummary)
       }
@@ -437,7 +459,7 @@ export function useServerCardData(props) {
       latestPing,
       averageLoss,
       missing: latestPing === null && averageLoss === null,
-      title: hasMeasuredPoint ? '' : `${label} ${trans.value.offline}`,
+      title: hasMeasuredPoint ? '' : `${label} ${noSampleText.value}`,
       points
     }
   }
@@ -461,15 +483,22 @@ export function useServerCardData(props) {
 
   const hasThreeNetDetails = computed(() => threeNetDetails.value.length > 0)
 
+  const fallbackProbeValue = (key, field) => {
+    const value = props.server[field]
+    if (isPingDisabled(value)) return value
+    const since = Number(props.server.international_since?.[key] || 0)
+    return since && normalizeLatencyTimestamp(props.server.last_updated) < since ? null : value
+  }
+
   const pingList = computed(() => [
-    { label: 'CT', value: props.server.ping_ct },
-    { label: 'CU', value: props.server.ping_cu },
-    { label: 'CM', value: props.server.ping_cm },
-    { label: 'BGP', value: props.server.ping_bd },
-    { label: props.server.node_1_name || 'Node 1', value: props.server.ping_node_1 },
-    { label: props.server.node_2_name || 'Node 2', value: props.server.ping_node_2 },
-    { label: props.server.node_3_name || 'Node 3', value: props.server.ping_node_3 },
-    { label: props.server.node_4_name || 'Node 4', value: props.server.ping_node_4 }
+    { label: 'CT', value: fallbackProbeValue('ct', 'ping_ct'), loss: fallbackProbeValue('ct', 'loss_ct') },
+    { label: 'CU', value: fallbackProbeValue('cu', 'ping_cu'), loss: fallbackProbeValue('cu', 'loss_cu') },
+    { label: 'CM', value: fallbackProbeValue('cm', 'ping_cm'), loss: fallbackProbeValue('cm', 'loss_cm') },
+    { label: 'BGP', value: fallbackProbeValue('bd', 'ping_bd'), loss: fallbackProbeValue('bd', 'loss_bd') },
+    { label: props.server.node_1_name || 'Node 1', value: fallbackProbeValue('node_1', 'ping_node_1'), loss: fallbackProbeValue('node_1', 'loss_node_1') },
+    { label: props.server.node_2_name || 'Node 2', value: fallbackProbeValue('node_2', 'ping_node_2'), loss: fallbackProbeValue('node_2', 'loss_node_2') },
+    { label: props.server.node_3_name || 'Node 3', value: fallbackProbeValue('node_3', 'ping_node_3'), loss: fallbackProbeValue('node_3', 'loss_node_3') },
+    { label: props.server.node_4_name || 'Node 4', value: fallbackProbeValue('node_4', 'ping_node_4'), loss: fallbackProbeValue('node_4', 'loss_node_4') }
   ].filter(ping => !isPingDisabled(ping.value)))
 
   const hasPingData = computed(() => pingList.value.length > 0)
