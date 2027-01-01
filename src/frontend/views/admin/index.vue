@@ -121,6 +121,7 @@
           :copied-server-id="copiedServerId"
           :copied-note-server-id="copiedNoteServerId"
           :copied-spec-key="copiedSpecKey"
+          :renewing-server-id="renewingServerId"
           @add-server="addServer"
           @auto-discovery-cmd="openAutoDiscoveryModal"
           @batch-edit="openBatchEditModal"
@@ -135,6 +136,7 @@
           @copy-spec="copyServerSpec"
           @copy-cmd="copyCmd"
           @edit="openEditModal"
+          @manual-renew="manualRenew"
           @delete="openDeleteModal"
         />
 
@@ -610,6 +612,7 @@
 </template>
 
 <script setup>
+import { manualRenewalDate, isEnabledFlag } from '../../../utils/serverBilling.js'
 import { RESOURCE_ALERT_DEFAULT_WINDOW, RESOURCE_ALERT_WINDOWS } from '../../../utils/monitorOptions.js'
 import { ref, computed, onMounted, onScopeDispose, watch, nextTick, inject } from 'vue'
 import { startAuthentication, WebAuthnAbortService } from '@simplewebauthn/browser'
@@ -1047,6 +1050,7 @@ const settings = ref({
 })
 const apiSecret = ref('')
 const cacheRefreshing = ref(false)
+const renewingServerId = ref(null)
 const savedAutoDiscovery = ref(false)
 const changeAdminPassword = ref(false)
 
@@ -2212,6 +2216,46 @@ const buildEditPayloadFromForm = (form) => {
       billing_cycle: normalizedBillingCycle,
       expire_date: normalizedExpireDate
     }
+  }
+}
+
+const manualRenew = async (server) => {
+  if (renewingServerId.value || isEnabledFlag(server.auto_renewal)) return
+  const nextDate = manualRenewalDate(server.expire_date, server.billing_cycle)
+  if (!nextDate) {
+    alertMessage.value = trans.value.manualRenewInvalid
+    return
+  }
+  const message = trans.value.manualRenewConfirm
+    .replace('{name}', () => server.name)
+    .replace('{old}', () => server.expire_date)
+    .replace('{new}', () => nextDate)
+  if (!confirm(message)) return
+  const apiIndex = selectedApiIndex.value
+  renewingServerId.value = server.id
+  try {
+    const result = await adminApi({
+      action: 'manual_renew',
+      id: server.id,
+      expected_expire_date: server.expire_date,
+      expected_billing_cycle: server.billing_cycle
+    }, apiIndex)
+    if (apiIndex !== selectedApiIndex.value) return
+    if (result.error) {
+      saveResult.value = { success: false, error: getMessage(result.error) || result.error }
+    } else {
+      const row = servers.value.find(item => item.id === server.id)
+      if (row) row.expire_date = result.data.expire_date
+      saveResult.value = { success: true, message: trans.value.manualRenewSuccess }
+    }
+    await loadServers({ refresh: true })
+  } catch (e) {
+    if (apiIndex === selectedApiIndex.value) {
+      saveResult.value = { success: false, error: e.message }
+      await loadServers({ refresh: true })
+    }
+  } finally {
+    renewingServerId.value = null
   }
 }
 

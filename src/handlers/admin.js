@@ -14,7 +14,7 @@ import { getNotificationMessages } from '../services/notificationMessages.js';
 import { HISTORY_PARTITION_PICK_SQL, insertServerWithPartition } from '../database/indexOptimization.js';
 import { isValidTrafficCorrection, normalizeConnectionMode, normalizePingMode, normalizeWssReportInterval, validateAgentConfigInput, validatePingNode, validateNetworkInterfaces } from '../utils/agentConfig.js';
 import { scheduleAgentConfigChanged, scheduleAgentReportModeChanged } from '../utils/agentConfigNotify.js';
-import { detectBillingCycle, detectCurrencySymbol, normalizeBillingCycle, normalizeCurrency, normalizePrice, renewExpireDateIfNeeded } from '../utils/serverBilling.js';
+import { detectBillingCycle, detectCurrencySymbol, normalizeBillingCycle, normalizeCurrency, normalizePrice, renewExpireDateIfNeeded, manualRenewalDate, isEnabledFlag } from '../utils/serverBilling.js';
 import { THEME_PREVIEW_AUTH_TTL_SECONDS } from '../utils/config.js';
 import { handlePasskeyAction } from './passkey.js';
 import { handleOneDriveAction } from './oneDriveArchive.js';
@@ -1192,6 +1192,21 @@ export async function handleAdminAPI(request, env, sys, loadFullSettings = null,
         success: true, 
         message: 'sortOrderSaved'
       });
+    }
+    else if (data.action === 'manual_renew') {
+      const { id, expected_expire_date, expected_billing_cycle } = data;
+      if (!id || !isValidUUID(id)) return createBadRequestResponse('invalidServerId');
+      const nextDate = manualRenewalDate(expected_expire_date, expected_billing_cycle);
+      if (!nextDate) return createBadRequestResponse('manualRenewInvalid');
+      const server = await env.DB.prepare('SELECT expire_date, billing_cycle, auto_renewal FROM servers WHERE id = ?').bind(id).first();
+      if (!server) return createErrorResponse(new AppError('serverNotFound', 404), false);
+      const conflict = () => createErrorResponse(new AppError('manualRenewConflict', 409), false);
+      if (server.expire_date !== expected_expire_date || server.billing_cycle !== expected_billing_cycle || isEnabledFlag(server.auto_renewal)) return conflict();
+      const result = await env.DB.prepare('UPDATE servers SET expire_date = ? WHERE id = ? AND expire_date = ? AND billing_cycle = ? AND auto_renewal IS ?')
+        .bind(nextDate, id, expected_expire_date, expected_billing_cycle, server.auto_renewal).run();
+      if (result.meta?.changes !== 1) return conflict();
+      clearServersListCache();
+      return createSuccessResponse({ success: true, expire_date: nextDate, message: 'manualRenewSuccess' });
     }
     else if (data.action === 'edit') {
       const { id, name, server_group, region, tags, note, price, billing_cycle, auto_renewal, currency, expire_date, traffic_limit, traffic_calc_type, traffic_alert_percent, interface: networkInterfaceInput, reset_day, collect_interval, report_interval, wss_report_interval, connection_mode, ping_mode, auto_update, custom_ct, custom_cu, custom_cm, custom_bd, node_1, node_2, node_3, node_4, rx_correction, tx_correction, offline_notify_disabled, is_hidden } = data;

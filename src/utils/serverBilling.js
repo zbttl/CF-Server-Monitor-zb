@@ -243,6 +243,11 @@ function addBillingCycleToDate(dateString, billingCycle) {
   return toDateString(year, month, day);
 }
 
+export function manualRenewalDate(expireDate, billingCycle) {
+  if (!parseDateOnly(expireDate) || !BILLING_CYCLES.some(option => option.value === billingCycle)) return null;
+  return addBillingCycleToDate(expireDate, billingCycle);
+}
+
 function utcDateStringWithOffset(now = Date.now(), offsetDays = 0) {
   const date = new Date(now + (Number(offsetDays) || 0) * 86400000);
   return toDateString(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
