@@ -539,7 +539,7 @@ index 7d2cc44..eb833e8 100644
    )
  })
 diff --git a/src/components/detail/PingChart.vue b/src/components/detail/PingChart.vue
-index ca31caa..d015409 100644
+index ca31caa..42ff5cd 100644
 --- a/src/components/detail/PingChart.vue
 +++ b/src/components/detail/PingChart.vue
 @@ -10,6 +10,7 @@ import {
@@ -614,9 +614,9 @@ index ca31caa..d015409 100644
  const selectedTasks = computed(() => tasks.value.filter((task) => selected.value.includes(task.target)))
 -const allSelected = computed(() => tasks.value.every((task) => selected.value.includes(task.target)))
 +const allSelected = computed(() => tasks.value.length > 0 && tasks.value.every((task) => selected.value.includes(task.target)))
-+const lossTrend = computed(() => probeGroup.value === 'international'
-+  ? probeSeries(rows.value, selectedTasks.value, 'packetLoss', selectedTasks.value.map(task => task.color), accessible.value)
-+  : [])
++const lossTrend = computed(() =>
++  probeSeries(rows.value, selectedTasks.value, 'packetLoss', selectedTasks.value.map(task => task.color), accessible.value),
++)
 +const lossTheme = computed(() => getChartThemeColors(theme.resolvedTheme === 'dark'))
 +
 +watch(probeGroup, () => {
@@ -664,7 +664,7 @@ index ca31caa..d015409 100644
 +
 +        <MetricSeriesChartCard
 +          v-if="lossTrend.length"
-+          title="国际丢包率"
++          :title="probeGroup === 'international' ? '国际丢包率' : '常规丢包率'"
 +          icon="tabler:cloud-exclamation"
 +          tone="rose"
 +          :series="lossTrend"
@@ -672,7 +672,7 @@ index ca31caa..d015409 100644
 +          subtitle="所选时间范围 (%)"
 +          percent-scale
 +        />
-+        <p v-else-if="probeGroup === 'international' && selectedTasks.length" class="probe-direction">
++        <p v-else-if="selectedTasks.length" class="probe-direction">
 +          所选目标暂无丢包样本
 +        </p>
        </div>
@@ -1349,16 +1349,23 @@ index 0952034..bd1a923 100644
            <PingChart v-if="pingVisible" />
          </template>
 diff --git a/tests/detail-fidelity.test.ts b/tests/detail-fidelity.test.ts
-index 180a2ce..9c06b5b 100644
+index 180a2ce..3a5010e 100644
 --- a/tests/detail-fidelity.test.ts
 +++ b/tests/detail-fidelity.test.ts
-@@ -317,7 +317,8 @@ describe('详情页 DOM 与分区结构', () => {
+@@ -317,7 +317,15 @@ describe('详情页 DOM 与分区结构', () => {
      expect(loadChart).toContain('visibleLoadCards(')
      expect(loadChart).toContain('theme.runtime.gpuChartEnabled')
      // 延迟面板的任务只来自真实配置过的探测目标。
 -    expect(pingChart).toContain('activeProbeTargets(current, pingHistoryPoints.value)')
 +    expect(pingChart).toContain('activeProbeTargets(snapshot, probePoints.value)')
 +    expect(pingChart).toContain('maskProbeHistory(pingHistoryPoints.value, internationalSince.value)')
++  })
++
++  it('常规线路和国际互联都绘制当前选中目标的丢包历史', () => {
++    // 复用延迟面板的所选时间范围和任务；不按线路分组屏蔽丢包趋势。
++    expect(pingChart).toMatch(/const lossTrend = computed\(\(\) =>\s*probeSeries\(rows\.value, selectedTasks\.value, 'packetLoss'/)
++    expect(pingChart).toContain(`:title="probeGroup === 'international' ? '国际丢包率' : '常规丢包率'"`)
++    expect(pingChart).toContain('v-else-if="selectedTasks.length"')
    })
  
    it('「实时」档位的时间格式不沿用上一次选中的历史窗口', () => {
@@ -1424,10 +1431,10 @@ index 2487d71..1ef5761 100644
    })
 diff --git a/tests/zbttl-monitor.test.ts b/tests/zbttl-monitor.test.ts
 new file mode 100644
-index 0000000..aae4975
+index 0000000..57b7ed7
 --- /dev/null
 +++ b/tests/zbttl-monitor.test.ts
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,112 @@
 +import { describe, expect, it, vi } from 'vitest'
 +import { normalizeServer } from '@/services/cfsm/adapters'
 +import { fetchDailyTraffic } from '@/services/cfsm/api'
@@ -1435,6 +1442,8 @@ index 0000000..aae4975
 +import { normalizeDailyMonth } from '@/services/cfsm/daily-traffic'
 +import { dailyRows, groupTarget, maskProbeHistory } from '@/domain/zbttl-monitor'
 +import { normalizeHistory } from '@/services/cfsm/adapters'
++import { buildChartRows } from '@/domain/server-detail'
++import { probeSeries } from '@/domain/detail-chart-options'
 +
 +const start = Date.UTC(2026, 11, 1)
 +const today = '2026-12-17'
@@ -1494,6 +1503,29 @@ index 0000000..aae4975
 +    expect(history[0]?.packetLoss.node_1).toBe(false)
 +    expect(history[1]?.packetLoss.node_1).toBe(0)
 +    expect(points[0]?.packetLoss.node_1).toBe(0)
++  })
++
++  it('plots loss for each selected group while preserving measured zero and gaps', () => {
++    const points = normalizeHistory([
++      { timestamp: start, loss_ct: 0, loss_node_1: 100 },
++      { timestamp: start + 60_000, loss_cu: 7, loss_node_1: 0 },
++      { timestamp: start + 120_000, loss_ct: 100 },
++    ])
++    const since = { node_1: start }
++    const rows = buildChartRows(maskProbeHistory(points, since))
++    const targets = [
++      { target: 'ct', label: '电信' },
++      { target: 'cu', label: '联通' },
++      { target: 'node_1', label: '东京' },
++    ] as const
++    const local = targets.filter(target => groupTarget(target.target, since) === 'local' && target.target === 'ct')
++    const overseas = targets.filter(target => groupTarget(target.target, since) === 'international')
++    expect(probeSeries(rows, local, 'packetLoss', ['#ff0000'], false)).toMatchObject([
++      { name: '电信', kind: 'percent', data: [[start, 0], [start + 60_000, null], [start + 120_000, 100]] },
++    ])
++    expect(probeSeries(rows, overseas, 'packetLoss', ['#00ff00'], false)).toMatchObject([
++      { name: '东京', kind: 'percent', data: [[start, 100], [start + 60_000, 0], [start + 120_000, null]] },
++    ])
 +  })
 +
 +  it('uses only the owning API for each month and surfaces auth failures without alternate fetches', async () => {
