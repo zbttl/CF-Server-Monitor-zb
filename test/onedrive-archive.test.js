@@ -91,7 +91,7 @@ test('device flow minimizes scope, rate limits polling, isolates installation fo
     if (url.endsWith('/token')) {
       tokenCount++;
       const args = options.body;
-      assert.equal(options.redirect, 'error');
+      assert.equal(options.redirect, 'manual');
       assert.equal(args.get('client_id'), client);
       assert.equal(args.has('client_secret'), false);
       if (tokenCount <= 3) {
@@ -196,4 +196,67 @@ test('checks first and verifies a concurrent create collision without overwritin
   });
   assert.equal(await putArchiveFile('access', 'id', '2026-12-16', 'contents'), 'already_exists');
   assert.deepEqual(methods, ['GET', 'PUT', 'GET']);
+});
+
+test('real 2024-12-01 Workers runtime accepts OneDrive requests but never follows provider redirects', async t => {
+  const { Miniflare } = await import('miniflare');
+  const { fileURLToPath } = await import('node:url');
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const moduleFile = path => ({ type: 'ESModule', path: fileURLToPath(new URL('../' + path, import.meta.url)) });
+  let mode = 'success';
+  const calls = [];
+  const mf = new Miniflare({
+    compatibilityDate: '2024-12-01',
+    compatibilityFlags: ['nodejs_compat'],
+    modulesRoot: root,
+    modules: [
+      { ...moduleFile('onedrive-runtime-entry.js'), contents: `
+        import { archiveConfiguration, startArchiveConnection, putArchiveFile } from './src/services/oneDriveArchive.js';
+        export default { async fetch(request, env) {
+          try {
+            const path = new URL(request.url).pathname;
+            const value = path === '/archive'
+              ? await putArchiveFile('synthetic-access-token', 'folder-id', '2026-12-16', 'fixture')
+              : await startArchiveConnection(env, archiveConfiguration(env), 'test-session', null,
+                  path === '/connect' ? 100000 : 200000);
+            return Response.json({ ok: true, value });
+          } catch (err) {
+            return Response.json({ ok: false, error: err.code || err.name });
+          }
+        }};
+      ` },
+      moduleFile('src/services/oneDriveArchive.js'),
+      moduleFile('src/database/dailyTraffic.js'),
+      moduleFile('src/utils/monitorOptions.js')
+    ],
+    d1Databases: { DB: 'onedrive-runtime-test' },
+    bindings: { ONEDRIVE_TOKEN_KEY: tokenKey },
+    outboundService: async request => {
+      const url = new URL(request.url);
+      calls.push({ host: url.host, path: url.pathname, method: request.method });
+      if (url.host === 'login.microsoftonline.com' && url.pathname.endsWith('/devicecode')) {
+        const data = { user_code: 'TESTCODE', device_code: 'synthetic-device-code', expires_in: 60, interval: 5 };
+        if (mode === 'redirect') return Response.json(data, { status: 307, headers: { Location: 'https://untrusted.example/steal' } });
+        return Response.json(data);
+      }
+      if (url.host === 'graph.microsoft.com') {
+        assert.equal(request.headers.get('Authorization'), 'Bearer synthetic-access-token');
+        return new Response(null, { status: 302, headers: { Location: 'https://untrusted.example/steal' } });
+      }
+      assert.fail('unexpected provider endpoint');
+    }
+  });
+  t.after(() => mf.dispose());
+  const result = async path => (await mf.dispatchFetch('https://monitor.example/' + path)).json();
+  assert.deepEqual(await result('connect'), { ok: true, value: {
+    userCode: 'TESTCODE', verificationUrl: 'https://www.microsoft.com/link', expiresIn: 60, pollAfter: 5
+  } });
+  mode = 'redirect';
+  assert.deepEqual(await result('redirect'), { ok: false, error: 'network_error' });
+  assert.deepEqual(await result('archive'), { ok: false, error: 'network_error' });
+  assert.deepEqual(calls.map(c => [c.host, c.method]), [
+    ['login.microsoftonline.com', 'POST'], ['login.microsoftonline.com', 'POST'], ['graph.microsoft.com', 'GET']
+  ]);
+  const db = await mf.getD1Database('DB');
+  assert.equal((await db.prepare('SELECT pending_id FROM onedrive_archive').first()).pending_id, null);
 });

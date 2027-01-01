@@ -145,7 +145,11 @@ async function providerJson(response, fallback) {
 
 const call = async (url, init) => {
   try {
-    return await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(12_000) });
+    // Workers on the deployed compatibility date do not support redirect: 'error'.
+    // Manual mode still prevents OAuth secrets and Graph credentials being forwarded.
+    const response = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(12_000) });
+    if (response.status >= 300 && response.status < 400) throw new ArchiveError('network_error');
+    return response;
   } catch (_) { throw new ArchiveError('network_error'); }
 };
 
